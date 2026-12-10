@@ -64,15 +64,15 @@
 
   /* ---- 顶栏（即标题栏） ---- */
   .top { display: flex; align-items: center; gap: 8px; padding: 0 146px 0 14px; height: 46px; flex: none; position: relative; }
-  .brand { display: flex; align-items: center; gap: 6px; font-weight: 600; letter-spacing: .01em; }
+  .brand { display: flex; align-items: center; gap: 6px; flex: none; font-weight: 600; letter-spacing: .01em; white-space: nowrap; }
   .logo { color: var(--fg); display: inline-flex; }
-  .seg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; padding: 2px; border-radius: 8px; }
+  .seg { position: relative; margin: 0 auto; flex: none; display: inline-flex; padding: 2px; border-radius: 8px; }
   .seg > .thumb { position: absolute; top: 2px; bottom: 2px; left: 0; width: 0; border-radius: 6px; background: var(--seg-thumb); box-shadow: var(--seg-edge); pointer-events: none; }
   .seg button { position: relative; z-index: 1; white-space: nowrap; height: 24px; padding: 0 12px; border-radius: 6px; font-size: 12.5px; color: var(--ctl-fg); transition: color .18s var(--ease), transform .14s var(--ease); }
   .seg button.on { color: var(--mark); }
   .seg button:hover:not(.on) { color: var(--fg-2); }
   .seg button:active { transform: scale(.96); }
-  .actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+  .actions { flex: none; display: flex; align-items: center; gap: 2px; }
   .icon { width: 26px; height: 26px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); transition: background .12s, color .12s, transform .14s var(--ease); }
   .icon:hover:not(:disabled), .icon.on { background: var(--pill); color: var(--fg); }
   .icon:active:not(:disabled) { transform: scale(.9); }
@@ -90,8 +90,8 @@
   .wincap button[data-cap="close"]:hover { background: #c42b1c; color: #fff; }
   .wincap button[data-cap="close"]:active { background: color-mix(in srgb, #c42b1c 90%, transparent); color: rgba(255, 255, 255, .7); }
   /* 窄窗口：状态药丸先只留圆点，再整个收起，让位给居中导航 */
-  @media (max-width: 700px) { .app-state { padding: 0 8px; } .app-state span { display: none; } }
-  @media (max-width: 620px) { .app-state { display: none; } }
+  @media (max-width: 660px) { .app-state { padding: 0 8px; } .app-state span { display: none; } }
+  @media (max-width: 560px) { .app-state { display: none; } }
 
   /* ---- 页面 ---- */
   .view { flex: 1; min-height: 0; overflow-y: scroll; padding: 2px 6px 8px 16px; display: flex; flex-direction: column; animation: view-in .24s var(--ease); }
@@ -182,21 +182,38 @@
   /* ---- 底部状态浮签：magpie 窗口的 .foot .status ---- */
   .status-line { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: calc(100vw - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; line-height: 16px; font-weight: 500; padding: 3px 10px; border-radius: 11px; color: var(--muted); background: color-mix(in srgb, currentColor 16%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent), 0 6px 20px rgba(0, 0, 0, .28); pointer-events: none; animation: fade-in .2s var(--ease); z-index: 30; }
   .status-line.ok { color: var(--green); }
+  .status-line.warn { color: var(--amber); pointer-events: auto; user-select: text; cursor: text; white-space: normal; }
   .status-line.err { color: var(--red); pointer-events: auto; user-select: text; cursor: text; white-space: normal; }
   @keyframes fade-in { from { opacity: 0; } }
+
+  /* ---- 轻量确认弹窗 ---- */
+  .ask-mask { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .35); animation: fade-in .16s var(--ease); }
+  .ask-box { width: min(400px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; box-shadow: 0 12px 32px rgba(0, 0, 0, .28); }
+  .ask-title { font-size: 14px; font-weight: 600; color: var(--fg); margin-bottom: 8px; }
+  .ask-body { font-size: 12.5px; line-height: 1.55; color: var(--fg-2); white-space: pre-line; margin-bottom: 14px; user-select: text; }
+  .ask-btns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+  .ask-btns .text { height: 28px; padding: 0 11px; background: var(--pill); color: var(--fg); }
+  .ask-btns .text:hover:not(:disabled) { background: var(--pill-hover); }
+  .ask-btns .text.primary { background: var(--accent); color: var(--accent-fg); }
+  .ask-btns .text.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.06); }
+  .ask-btns .text.danger { color: var(--red); background: var(--red-soft); }
+  .ask-btns .text.danger:hover:not(:disabled) { color: var(--red); background: var(--red-soft); filter: brightness(.95); }
 
   ::-webkit-scrollbar { width: 10px; height: 10px; background: transparent; }
   ::-webkit-scrollbar-thumb { background: var(--faint); border: 3px solid transparent; border-radius: 10px; background-clip: padding-box; }
   ::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
   ::-webkit-scrollbar-button, ::-webkit-scrollbar-corner { display: none; background: transparent; }
   @media (prefers-reduced-motion: reduce) { .view { animation: none; } .seg > .thumb { transition: none; } }
+  /* MyGo 无边框窗口：顶栏拖动窗口，导航、右侧按钮与窗口按钮不拖动。 */
+  .top { --app-region: drag; }
+  #nav, .actions, #wincap { --app-region: no-drag; }
 </style>
 </head>
 <body>
-<header class="top" data-tauri-drag-region>
-  <div class="brand" data-tauri-drag-region>
-    <span class="logo" aria-hidden="true" data-tauri-drag-region><svg viewBox="0 0 20 20" width="18" height="18" data-tauri-drag-region><path d="M10 2.2 17.6 17.5H13.9L10 9.3 6.1 17.5H2.4Z" fill="currentColor"/></svg></span>
-    <span data-tauri-drag-region>AGY Switch</span>
+<header class="top">
+  <div class="brand">
+    <span class="logo" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18"><path d="M10 2.2 17.6 17.5H13.9L10 9.3 6.1 17.5H2.4Z" fill="currentColor"/></svg></span>
+    <span>AGY Switch</span>
   </div>
   <nav class="seg" id="nav" aria-label="页面">
     <span class="thumb" id="thumb"></span>
@@ -204,7 +221,8 @@
     <button data-view="current">当前登录</button>
   </nav>
   <div class="actions">
-    <span class="app-state" id="running" title="Antigravity 进程状态"><i></i><span>检测中</span></span>
+    <span class="app-state" id="running" title="Antigravity 桌面端进程状态"><i></i><span>桌面端 检测中</span></span>
+    <span class="app-state" id="cliRunning" title="agy CLI 进程状态"><i></i><span>CLI 检测中</span></span>
     <button class="icon" id="refresh" title="刷新">
       <svg viewBox="0 0 16 16" width="14" height="14"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2v3h-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
@@ -221,7 +239,7 @@
 
 <main class="view" id="view-accounts">
   <div class="pv-head">
-    <p class="lede" id="lede">点开关切换账号，会关闭并重启 Antigravity；<b>登录新账号</b> 只清本机凭据，不会在 Antigravity 中退出登录。</p>
+    <p class="lede" id="lede">点开关切换账号：没运行时直接切换；桌面端开着会自动重启；有 agy CLI 在运行时会询问是否关闭。未保存的登录会自动备份。</p>
     <button class="text rt-mask" data-mask aria-pressed="false"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>隐藏账号</span></button>
   </div>
   <div class="list" id="list"><div class="empty-state">正在读取档案…</div></div>
@@ -229,7 +247,7 @@
     <span class="label">当前</span>
     <div class="chips" id="curChip"></div>
     <input class="chip-input" id="name" placeholder="档案名，回车保存" maxlength="50" aria-label="档案名" hidden />
-    <button class="text" id="loginNew" title="只清除本机凭据并重启 Antigravity，不会退出登录">
+    <button class="text" id="loginNew" title="自动备份当前账号并清除本机凭据，再打开 Antigravity 桌面端登录页（不会退出登录）">
       <svg viewBox="0 0 16 16" width="11" height="11"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>登录新账号
     </button>
     <button class="text" id="save" disabled>
@@ -240,7 +258,7 @@
 
 <main class="view" id="view-current" hidden>
   <div class="pv-head">
-    <p class="lede">Antigravity 本机凭据 <b>gemini:antigravity</b> 中的当前登录。「当前」按本地凭据匹配，不代表服务器已验证会话。</p>
+    <p class="lede">从桌面端与 CLI 的实际凭据读取当前登录，以最后写入的状态为准。手动登录后会自动刷新；已有桌面端或其他 CLI 会话需退出重开，避免旧会话回写凭据。「当前」不代表服务器已验证会话。</p>
     <button class="text rt-mask" data-mask aria-pressed="false"><svg viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg><span>隐藏账号</span></button>
   </div>
   <div class="list" id="current"><div class="empty-state">正在读取登录凭据…</div></div>
@@ -249,13 +267,14 @@
 <main class="view" id="view-settings" hidden>
   <p class="lede">档案以 Windows DPAPI 加密存放在 <b>%LOCALAPPDATA%\agy-switch\profiles</b>。</p>
   <div class="list">
-    <label class="row pref">
+    <div class="row pref">
       <div class="who">
-        <div class="name">切换时自动关闭并重启 Antigravity</div>
-        <div class="sub">强烈建议开启，避免旧进程把刷新后的 token 回写覆盖。关闭后需先手动退出 Antigravity 才能切换</div>
+        <div class="name" id="debugModeLabel">以调试模式启动 Antigravity</div>
+        <div class="sub">仅允许本机连接；更改后下次启动或重启生效</div>
       </div>
-      <input type="checkbox" class="sw" id="restart" checked />
-    </label>
+      <button class="text" id="restartApp" disabled>启动 / 重启</button>
+      <input type="checkbox" class="sw" id="debugMode" aria-labelledby="debugModeLabel" disabled />
+    </div>
     <label class="row pref">
       <div class="who">
         <div class="name">保存时包含 ADC 文件</div>
@@ -266,14 +285,24 @@
   </div>
 </main>
 
+<div class="ask-mask" id="ask" hidden role="dialog" aria-modal="true" aria-labelledby="askTitle">
+  <div class="ask-box">
+    <div class="ask-title" id="askTitle"></div>
+    <div class="ask-body" id="askBody"></div>
+    <div class="ask-btns" id="askBtns"></div>
+  </div>
+</div>
+
 <div class="status-line" id="toast" role="status" aria-live="polite" hidden></div>
 
+<script src="./bridge.js"></script>
 <script>
 const T = window.__TAURI__;
 const invoke = T.core.invoke;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let toastTimer, busy = false, refreshing = false, again = false, refreshGen = 0, hasLogin = false, naming = false;
+let launchSettingsReady = false;
 
 // 窗口按钮
 const win = () => T.window.getCurrentWindow();
@@ -285,15 +314,12 @@ $('wincap').onclick = (ev) => {
 };
 
 // 设置项记住上次选择
-for (const id of ['restart', 'adc']) {
+for (const id of ['adc']) {
   try { const v = localStorage.getItem('agy-' + id); if (v !== null) $(id).checked = v === '1'; } catch {}
-  $(id).addEventListener('change', () => { try { localStorage.setItem('agy-' + id, $(id).checked ? '1' : '0'); } catch {} updateLede(); });
+  $(id).addEventListener('change', () => { try { localStorage.setItem('agy-' + id, $(id).checked ? '1' : '0'); } catch {} });
 }
 function updateLede() {
-  $('lede').innerHTML = ($('restart').checked
-    ? '点开关切换账号，会关闭并重启 Antigravity；'
-    : '点开关切换账号（自动重启已关闭，需先手动退出 Antigravity）；')
-    + '<b>登录新账号</b> 只清本机凭据，不会在 Antigravity 中退出登录。';
+  $('lede').textContent = '点开关切换账号：没运行时直接切换；桌面端开着会自动重启；有 agy CLI 在运行时会询问是否关闭。未保存的登录会自动备份。';
 }
 updateLede();
 
@@ -301,11 +327,97 @@ function setBusy(value) {
   busy = value;
   document.querySelectorAll('main button, main input, #refresh').forEach(el => el.disabled = value);
   $('save').disabled = value || !hasLogin;
+  $('debugMode').disabled = value || !launchSettingsReady;
+  $('restartApp').disabled = value || !launchSettingsReady;
 }
 function toast(msg, kind) {
   const t = $('toast'); t.textContent = msg; t.title = msg; t.className = 'status-line ' + (kind || ''); t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), kind === 'err' ? 8000 : 4000);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), (kind === 'err' || kind === 'warn') ? 8000 : 4000);
 }
+
+let askResolve = null, askKeyHandler = null;
+function closeAsk(result) {
+  const resolve = askResolve;
+  askResolve = null;
+  if (askKeyHandler) {
+    document.removeEventListener('keydown', askKeyHandler);
+    askKeyHandler = null;
+  }
+  $('ask').hidden = true;
+  $('askBtns').innerHTML = '';
+  if (resolve) resolve(result);
+}
+async function ask({ title, body, buttons }) {
+  if (askResolve) closeAsk(null);
+  return new Promise((resolve) => {
+    askResolve = resolve;
+    $('askTitle').textContent = title || '';
+    $('askBody').innerHTML = esc(body);
+    const btns = $('askBtns');
+    btns.innerHTML = (buttons || []).map((b) =>
+      `<button type="button" class="text${b.primary ? ' primary' : ''}${b.danger ? ' danger' : ''}" data-ask-id="${esc(b.id)}">${esc(b.label)}</button>`
+    ).join('');
+    btns.onclick = (ev) => {
+      const b = ev.target.closest('button[data-ask-id]');
+      if (b) closeAsk(b.dataset.askId);
+    };
+    $('ask').onclick = (ev) => {
+      if (ev.target === $('ask')) closeAsk(null);
+    };
+    askKeyHandler = (ev) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        closeAsk(null);
+      }
+    };
+    document.addEventListener('keydown', askKeyHandler);
+    $('ask').hidden = false;
+    (btns.querySelector('.primary') || btns.querySelector('button'))?.focus();
+  });
+}
+
+// 启动配置由后端保存，切换账号后的重启也会使用相同设置。
+async function loadLaunchSettings() {
+  try {
+    const settings = await invoke('get_launch_settings');
+    $('debugMode').checked = settings.debug_mode;
+    launchSettingsReady = true;
+  } catch (e) { toast(String(e), 'err'); }
+  $('debugMode').disabled = busy || !launchSettingsReady;
+  $('restartApp').disabled = busy || !launchSettingsReady;
+}
+$('debugMode').onchange = async () => {
+  if (busy || !launchSettingsReady) return;
+  const enabled = $('debugMode').checked;
+  setBusy(true);
+  try {
+    const settings = await invoke('set_debug_mode', { enabled });
+    $('debugMode').checked = settings.debug_mode;
+    toast(`调试模式已${settings.debug_mode ? '开启' : '关闭'}，下次启动或重启生效`, 'ok');
+  } catch (e) {
+    $('debugMode').checked = !enabled;
+    toast(String(e), 'err');
+  } finally { setBusy(false); }
+};
+$('restartApp').onclick = async () => {
+  if (busy || !launchSettingsReady) return;
+  if ((!lastSt || lastSt.desktop_running || lastSt.process_error)
+    && (await ask({
+      title: '重启 Antigravity',
+      body: '将关闭并重新打开 Antigravity 桌面端（不影响 agy CLI）。继续？',
+      buttons: [
+        { id: 'ok', label: '关闭并重启', primary: true },
+        { id: 'cancel', label: '取消' },
+      ],
+    })) !== 'ok') return;
+  setBusy(true); toast('正在按启动设置打开 Antigravity…');
+  try {
+    await invoke('restart_app');
+    toast('Antigravity 已启动', 'ok');
+  } catch (e) { toast(String(e), 'err'); }
+  await settle();
+};
+
 const fmtTime = (s) => (s ? new Date(s * 1000).toLocaleString([], { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-');
 const isGcp = (s) => s.auth_method === 'gcp';
 // GCP 项目 ID 也算账号信息：隐藏账号时和邮箱一样打码
@@ -402,17 +514,27 @@ document.addEventListener('click', (ev) => {
 function render(st) {
   lastSt = st;
   const r = $('running');
-  r.className = 'app-state' + (st.app_running ? ' on' : '');
-  r.lastElementChild.textContent = st.process_error ? '状态未知' : (st.app_running ? '运行中' : '未运行');
-  r.title = st.process_error || (st.app_running ? 'Antigravity 运行中' : 'Antigravity 未运行');
+  const desktopOn = !st.process_error && Boolean(st.desktop_running);
+  r.className = 'app-state' + (desktopOn ? ' on' : '');
+  r.lastElementChild.textContent = st.process_error ? '状态未知' : (st.desktop_running ? '桌面端 运行中' : '桌面端 未运行');
+  r.title = st.process_error || (st.desktop_running ? 'Antigravity 桌面端运行中' : 'Antigravity 桌面端未运行');
+
+  const cr = $('cliRunning');
+  const cliCount = st.cli_count || 0;
+  const cliOn = !st.process_error && cliCount > 0;
+  cr.className = 'app-state' + (cliOn ? ' on' : '');
+  cr.lastElementChild.textContent = st.process_error ? '状态未知' : (cliCount > 0 ? `CLI ×${cliCount}` : 'CLI 未运行');
+  cr.title = st.process_error || (cliCount > 0 ? `检测到 ${cliCount} 个 agy CLI 会话正在运行` : 'agy CLI 未运行');
   const c = st.current;
   hasLogin = Boolean(c);
   $('save').disabled = busy || !hasLogin;
   if (!hasLogin && naming) setNaming(false);
   const ck = c && akey(c.email, st.active);
 
-  $('curChip').innerHTML = c
-    ? `<span class="chip ${st.active ? 'on' : ''}" title="${tip(c.email, ck)}${st.active ? '' : '（尚未保存）'}"><span>${pii(st.active || c.email, ck) || '(未知账号)'}</span>${st.active ? '' : '<span class="lib"></span>'}</span>`
+  $('curChip').innerHTML = st.current_error
+    ? '<span class="chip"><span>状态未知</span></span>'
+    : c
+    ? `<span class="chip ${st.active ? 'on' : ''}" title="${tip(c.email, ck)}${st.active ? '' : '（尚未保存）'}"><span>${st.active ? pii(st.active, ck) : '未保存的账号 ' + (pii(c.email, ck) || '(身份未知)')}</span>${st.active ? '' : '<span class="lib"></span>'}</span>`
     : '<span class="chip" title="Antigravity 中没有登录"><span>未登录</span></span>';
 
   $('current').innerHTML = st.current_error
@@ -422,15 +544,16 @@ function render(st) {
         ${icon(c.email, ck)}
         <div class="who">
           <div class="name-line"><div class="name" title="${tip(c.email, ck)}">${pii(c.email, ck) || '(未知账号)'}</div>${eye(ck)}</div>
-          <div class="st"><i class="dot ${st.active ? 'on' : 'warn'}"></i><span>${st.active ? '已保存为「' + pii(st.active, ck) + '」' : '尚未保存为档案'}</span></div>
+          <div class="st"><i class="dot ${st.active ? 'on' : 'warn'}"></i><span>${st.active ? '已保存为「' + pii(st.active, ck) + '」' : '未保存的账号'}</span></div>
         </div>
+        ${st.active ? '' : '<button class="text" data-save-current>保存当前</button>'}
         ${field(c, ck)}
       </div>
       <div class="row kv"><span class="k2">项目</span><dd title="${tip(c.project_id, ck)}">${pii(c.project_id, ck) || '-'}</dd></div>
       <div class="row kv"><span class="k2">区域</span><dd>${esc(c.region) || '-'}</dd></div>
       <div class="row kv"><span class="k2">套餐</span><dd>${esc(c.tier_display_name || c.user_tier) || '-'}</dd></div>
       <div class="row kv"><span class="k2">Token 过期</span><dd>${c.expiry ? esc(new Date(c.expiry).toLocaleString()) : '-'}</dd></div>
-      <div class="row kv"><span class="k2">凭据位置</span><dd class="mono">gemini:antigravity</dd></div>`
+      <div class="row kv"><span class="k2">凭据位置</span><dd class="mono">${esc(st.current_source || 'gemini:antigravity')}</dd></div>`
     : '<div class="empty-state"><b>未检测到本地登录</b>请先在 Antigravity 中完成登录，再点右上角刷新。</div>';
 
   $('list').innerHTML = st.profiles.length
@@ -450,6 +573,7 @@ function render(st) {
           <span class="meta" title="保存于 ${esc(new Date(p.saved_at * 1000).toLocaleString())}">${fmtTime(p.saved_at)}</span>
         </span>
         ${field(p.summary, k)}
+        <button class="text" data-force-sw="${n}" title="忽略当前登录状态，尽量备份后写入此档案" ${busy ? 'disabled' : ''}>强制切换</button>
         <button class="sw ${p.active ? 'on' : ''}" role="switch" aria-checked="${p.active}" data-sw="${n}" aria-label="${p.active ? '当前账号' : '切换到'}${shown}" title="${p.active ? '当前账号' : '切换到此账号'}" ${p.active || busy ? 'disabled' : ''}></button>
       </div>`; }).join('')
     : `<div class="empty-state"><b>还没有档案</b>${hasLogin ? '点下方「保存当前」把这个登录存成档案。' : '先在 Antigravity 中登录，再回来点「保存当前」。'}</div>`;
@@ -471,6 +595,8 @@ async function refresh() {
       $('current').innerHTML = `<div class="empty-state"><b>登录状态读取失败</b>${esc(String(e))}</div>`;
       $('running').className = 'app-state';
       $('running').lastElementChild.textContent = '状态未知';
+      $('cliRunning').className = 'app-state';
+      $('cliRunning').lastElementChild.textContent = '状态未知';
       $('curChip').innerHTML = '<span class="chip"><span>状态未知</span></span>';
       if (!lastSt) $('list').innerHTML = '<div class="empty-state"><b>暂时无法读取档案</b>请点右上角刷新重试。</div>';
       toast(String(e), 'err');
@@ -507,38 +633,166 @@ $('name').addEventListener('keydown', (e) => {
 });
 $('name').addEventListener('blur', () => { if (!busy && !$('name').value.trim()) setNaming(false); });
 
+function planFor(st) {
+  if (!st || st.process_error) return 'unknown';
+  if (st.cli_count > 0) return 'cli';
+  if (st.desktop_running) return 'desktop';
+  return 'direct';
+}
+
+async function chooseCliPolicy(action, st) {
+  const plan = planFor(st);
+  const force = Boolean(action?.force);
+  const isLoginNew = action?.kind === 'loginNew' || action?.type === 'loginNew' || action === 'loginNew';
+  const who = masked ? '账号' : (action?.name ? `「${action.name}」` : '账号');
+  const cliN = plan === 'unknown' ? '所有' : `${st.cli_count}`;
+  const desktopHint = st?.desktop_running
+    ? '\n\nAntigravity 桌面端会自动关闭并重新打开。'
+    : (plan === 'unknown' ? '\n\n若 Antigravity 桌面端正在运行，会自动关闭并重新打开。' : '');
+
+  if (force) {
+    const title = '强制切换';
+    if (plan === 'cli' || plan === 'unknown') {
+      const ans = await ask({
+        title,
+        body: `强制切换到${who}会尝试备份当前登录；即使读取或备份失败，也会覆盖当前凭据。\n\n新开的会话会直接使用新账号；不关闭的会话刷新 token 时可能写回旧账号。${desktopHint}`,
+        buttons: [
+          { id: 'keep', label: '不关闭 CLI，直接切换', primary: true },
+          { id: 'close', label: `关闭 ${cliN} 个 CLI 会话并切换`, danger: true },
+          { id: 'cancel', label: '取消' },
+        ],
+      });
+      return ans === 'keep' || ans === 'close' ? ans : null;
+    }
+    const ans = await ask({
+      title,
+      body: `强制切换到${who}会尝试备份当前登录；即使读取或备份失败，也会覆盖当前凭据。${plan === 'desktop' ? '\n\nAntigravity 桌面端将关闭并重新打开。' : ''}`,
+      buttons: [
+        { id: 'keep', label: plan === 'desktop' ? '关闭并重启桌面端' : '确认强制切换', primary: true },
+        { id: 'cancel', label: '取消' },
+      ],
+    });
+    return ans === 'keep' ? 'keep' : null;
+  }
+
+  if (isLoginNew) {
+    const title = '登录新账号';
+    if (plan === 'cli' || plan === 'unknown') {
+      const ans = await ask({
+        title,
+        body: `将自动备份当前账号的最新凭据，清除本机登录凭据并打开 Antigravity 桌面端登录页（不会在服务端退出登录）。\n\n新开的会话会直接使用新账号；不关闭的会话刷新 token 时可能写回旧账号。${desktopHint}`,
+        buttons: [
+          { id: 'keep', label: '不关闭 CLI，直接切换', primary: true },
+          { id: 'close', label: `关闭 ${cliN} 个 CLI 会话并切换`, danger: true },
+          { id: 'cancel', label: '取消' },
+        ],
+      });
+      return ans === 'keep' || ans === 'close' ? ans : null;
+    }
+    const ans = await ask({
+      title,
+      body: plan === 'desktop'
+        ? '将关闭并重新打开 Antigravity 桌面端，自动备份当前账号的最新凭据，然后清除本机登录凭据供你登录新账号。\n\n不会在 Antigravity 中退出登录，已保存的档案仍可切回。'
+        : '将自动备份当前账号的最新凭据，清除本机登录凭据并打开 Antigravity 桌面端登录页，供你登录新账号。\n\n不会在 Antigravity 中退出登录，已保存的档案仍可切回。',
+      buttons: [
+        { id: 'keep', label: plan === 'desktop' ? '关闭并重启桌面端' : '继续', primary: true },
+        { id: 'cancel', label: '取消' },
+      ],
+    });
+    return ans === 'keep' ? 'keep' : null;
+  }
+
+  if (plan === 'direct') return 'keep';
+  if (plan === 'desktop') {
+    const ans = await ask({
+      title: '切换账号',
+      body: `切换到${who}会关闭并重新打开 Antigravity 桌面端。`,
+      buttons: [
+        { id: 'keep', label: '关闭并重启桌面端', primary: true },
+        { id: 'cancel', label: '取消' },
+      ],
+    });
+    return ans === 'keep' ? 'keep' : null;
+  }
+  const ans = await ask({
+    title: '切换账号',
+    body: `新开的会话会直接使用新账号；不关闭的会话刷新 token 时可能写回旧账号。${desktopHint}`,
+    buttons: [
+      { id: 'keep', label: '不关闭 CLI，直接切换', primary: true },
+      { id: 'close', label: `关闭 ${cliN} 个 CLI 会话并切换`, danger: true },
+      { id: 'cancel', label: '取消' },
+    ],
+  });
+  return ans === 'keep' || ans === 'close' ? ans : null;
+}
+
 $('list').onclick = async (ev) => {
   if (busy) return;
   const btn = ev.target.closest('button');
   if (!btn || btn.disabled) return;
-  const sw = btn.dataset.sw, del = btn.dataset.del;
+  const force = Boolean(btn.dataset.forceSw);
+  const sw = btn.dataset.sw || btn.dataset.forceSw, del = btn.dataset.del;
   if (sw) {
-    if (btn.getAttribute('aria-checked') === 'true') return;
-    // 会强制结束 Antigravity：开着的时候先问一句
-    if ($('restart').checked && (lastSt?.app_running || lastSt?.process_error)
-      && !confirm(`切换${masked ? '账号' : `到「${sw}」`}会强制关闭 Antigravity 再重新打开，正在运行的 Agent 任务和终端会被中断。\n\n继续？`)) return;
+    if (!force && btn.getAttribute('aria-checked') === 'true') return;
+    let st = lastSt;
+    try { st = await invoke('get_state'); } catch {}
+    const cliPolicy = await chooseCliPolicy({ kind: 'switch', name: sw, force }, st);
+    if (!cliPolicy) return;
     btn.classList.add('on');
-    setBusy(true); toast($('restart').checked ? '正在切换，Antigravity 将关闭并重新启动…' : '正在切换…');
+    setBusy(true);
+    toast(st?.desktop_running ? '正在切换，桌面端将关闭并重新启动…' : '正在切换…');
     try {
-      await invoke('switch_profile', { name: sw, restart: $('restart').checked });
-      toast(masked ? '已切换账号' : `已切换到「${sw}」`, 'ok');
+      const result = await invoke('switch_profile', { name: sw, cliPolicy, force });
+      if (result?.warning) {
+        toast(result.warning, 'warn');
+      } else {
+        let msg = masked ? '已切换账号' : `已切换到「${sw}」`;
+        if (result?.backup_name) msg += '，当前登录已备份';
+        if (result?.restarted_desktop) msg += '，已重启桌面端';
+        if (result?.closed_cli) msg += `，已关闭 ${result.closed_cli} 个 CLI 会话`;
+        toast(msg, 'ok');
+      }
     } catch (e) { toast(String(e), 'err'); }
     await settle();
   } else if (del) {
-    if (!confirm(`删除档案「${del}」？此操作不可恢复。`)) return;
+    const ans = await ask({
+      title: '删除档案',
+      body: `删除档案${masked ? '' : `「${del}」`}？此操作不可恢复。`,
+      buttons: [
+        { id: 'del', label: '删除', danger: true },
+        { id: 'cancel', label: '取消', primary: true },
+      ],
+    });
+    if (ans !== 'del') return;
     setBusy(true);
     try { await invoke('delete_profile', { name: del }); toast('已删除', 'ok'); } catch (e) { toast(String(e), 'err'); }
     await settle();
   }
 };
 
+$('current').onclick = (ev) => {
+  if (busy || !ev.target.closest('[data-save-current]')) return;
+  document.querySelector('#nav [data-view="accounts"]').click();
+  setNaming(true);
+};
+
 $('loginNew').onclick = async () => {
   if (busy) return;
-  if (!confirm('将关闭 Antigravity，把当前账号的最新凭据存回档案，然后清除本机登录凭据并重启 Antigravity，供你登录新账号。\n\n不会在 Antigravity 中退出登录，已保存的档案仍可切回。继续？')) return;
-  setBusy(true); toast('正在关闭 Antigravity 并清除本机凭据…');
+  let st = lastSt;
+  try { st = await invoke('get_state'); } catch {}
+  const cliPolicy = await chooseCliPolicy({ kind: 'loginNew' }, st);
+  if (!cliPolicy) return;
+  setBusy(true); toast('正在清除本机凭据并打开 Antigravity…');
   try {
-    await invoke('login_new');
-    toast('Antigravity 已重启，登录新账号后回来点「保存当前」', 'ok');
+    const result = await invoke('login_new', { cliPolicy });
+    if (result?.warning) {
+      toast(result.warning, 'warn');
+    } else {
+      let msg = 'Antigravity 已重启，登录新账号后回来点「保存当前」';
+      if (result?.backup_name) msg += '，当前登录已备份';
+      if (result?.closed_cli) msg += `，已关闭 ${result.closed_cli} 个 CLI 会话`;
+      toast(msg, 'ok');
+    }
   } catch (e) { toast(String(e), 'err'); }
   await settle();
 };
@@ -548,8 +802,10 @@ $('refresh').onclick = () => {
   refresh();
 };
 window.addEventListener('focus', refresh);
+loadLaunchSettings();
 refresh();
 setInterval(refresh, 10000);
 </script>
+<script type="module" src="./src/main.ts"></script>
 </body>
 </html>

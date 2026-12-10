@@ -1,35 +1,42 @@
-# 打包给别人用的 zip：dist\AGY-Switch-<版本>-win-x64.zip，内含 agy-switch.exe 与 使用说明.txt。
-# 编译时把本机用户目录映射成 ~，exe 里不留你的用户名；单独的 target-dist 目录，不影响平时的增量构建。
+﻿# 打包给别人用的 zip：dist\AGY-Switch-<版本>-win-x64.zip，内含 agy-switch.exe 与 使用说明.txt。
+# 用 MyGo 构建（mygo build 自带 go build -trimpath，exe 里不留源码目录与用户名），打包前再扫描一遍确认。
+# 注意：mygo build 会先跑 buildCommand（vite build），它会清空 dist\ 再写入前端产物，所以 zip 在构建之后生成。
 param([switch]$SkipBuild)
 $ErrorActionPreference = 'Stop'
 $ws = Split-Path $PSScriptRoot -Parent
-$ver = (Get-Content (Join-Path $ws 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
-$targetDir = Join-Path $ws 'src-tauri\target-dist'
+
+$config = Get-Content -LiteralPath (Join-Path $ws 'mygo.config.ts') -Raw
+$found = [regex]::Matches($config, '(?m)^\s*version\s*:\s*["'']([^"'']+)["'']')
+if ($found.Count -ne 1) { throw 'mygo.config.ts 中找不到唯一的 version' }
+$ver = $found[0].Groups[1].Value
 
 if (-not $SkipBuild) {
-    # 依赖库路径用 remap 改成 ~；tauri 宏会把项目目录原样写进 exe，remap 管不到，
-    # 所以借一个临时盘符（subst）在不含用户名的路径下编译，结束即撤销。
-    $drive = [char[]]'PQRSTUVWXYZ' | Where-Object { -not (Test-Path "${_}:\") } | Select-Object -First 1
-    if (-not $drive) { throw '找不到空闲盘符' }
-    subst "${drive}:" $ws
-    if ($LASTEXITCODE -ne 0) { throw "subst ${drive}: 失败" }
-    $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~"
+    # MyGo 不需要 cgo；显式关闭，避免本机 C 工具链把路径带进 exe。
+    $oldCgo = $env:CGO_ENABLED
+    $env:CGO_ENABLED = '0'
+    Push-Location $ws
     try {
-        cargo build --locked --release --manifest-path "${drive}:\src-tauri\Cargo.toml" --target-dir "${drive}:\src-tauri\target-dist"
-        if ($LASTEXITCODE -ne 0) { throw "cargo build 失败 ($LASTEXITCODE)" }
+        bun run mygo build -platform windows/amd64 -skip-installer
+        if ($LASTEXITCODE -ne 0) { throw "mygo build 失败 ($LASTEXITCODE)" }
     } finally {
-        Remove-Item Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue
-        subst "${drive}:" /D
+        Pop-Location
+        if ($null -eq $oldCgo) { Remove-Item Env:CGO_ENABLED -ErrorAction SilentlyContinue } else { $env:CGO_ENABLED = $oldCgo }
     }
 }
-$exe = Join-Path $targetDir 'release\agy-switch.exe'
+$exe = Join-Path $ws 'build\windows-amd64\AGY Switch.exe'
+if (-not (Test-Path -LiteralPath $exe)) { throw "找不到构建产物 $exe" }
 
 # 发出去之前确认 exe 里没有本机用户目录
 $bytes = [IO.File]::ReadAllBytes($exe)
-foreach ($enc in [Text.Encoding]::ASCII, [Text.Encoding]::Unicode) {
-    if ($enc.GetString($bytes).IndexOf($env:USERPROFILE, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
-        throw "exe 中仍含本机用户目录 $env:USERPROFILE，已中止打包"
-    }
+$comparison = [StringComparison]::OrdinalIgnoreCase
+$userPath = $env:USERPROFILE
+$ascii = [Text.Encoding]::ASCII.GetString($bytes)
+$utf16Even = [Text.Encoding]::Unicode.GetString($bytes)
+$utf16Odd = [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1)
+if ($ascii.IndexOf($userPath, $comparison) -ge 0 -or
+    $utf16Even.IndexOf($userPath, $comparison) -ge 0 -or
+    $utf16Odd.IndexOf($userPath, $comparison) -ge 0) {
+    throw 'exe 中仍含本机用户目录，已中止打包'
 }
 
 $name = "AGY-Switch-$ver-win-x64"

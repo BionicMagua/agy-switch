@@ -1,4 +1,4 @@
-# 在普通临时目录创建文件，再移动到目标位置，避免继承构建 / dist 目录的 Low 标签。
+﻿# 在普通临时目录创建文件，再移动到目标位置，避免继承构建 / dist 目录的 Low 标签。
 # 不修改任何目录或现有文件的安全描述符。
 function Test-ReleaseIntegrity {
     param([string]$Path)

@@ -1,4 +1,5 @@
-// 生成 src-tauri/icons/icon.ico（32x32 PNG 内嵌 ICO）与 icon.png，无第三方依赖。
+// 生成 assets/icon.png（64×64 RGBA PNG），无第三方依赖。
+// mygo.config.ts 的 icon 指向它；mygo build 由它生成 Windows 的 exe 图标。
 import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
@@ -33,12 +34,7 @@ const png = Buffer.concat([
   Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
   chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
 ]);
-const dir = new URL('../src-tauri/icons/', import.meta.url);
+const dir = new URL('../assets/', import.meta.url);
 mkdirSync(dir, { recursive: true });
 writeFileSync(new URL('icon.png', dir), png);
-const hdr = Buffer.alloc(22);
-hdr.writeUInt16LE(1, 2); hdr.writeUInt16LE(1, 4);
-hdr[6] = N; hdr[7] = N; hdr.writeUInt16LE(1, 10); hdr.writeUInt16LE(32, 12);
-hdr.writeUInt32LE(png.length, 14); hdr.writeUInt32LE(22, 18);
-writeFileSync(new URL('icon.ico', dir), Buffer.concat([hdr, png]));
-console.log('icons generated');
+console.log('assets/icon.png generated');

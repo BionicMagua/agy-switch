@@ -1,0 +1,2 @@
+# gofmt 只接受 LF；Windows（含 GitHub windows runner 默认 core.autocrlf=true）检出时也保持 LF。
+*.go text eol=lf

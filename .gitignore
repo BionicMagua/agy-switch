@@ -1,9 +1,8 @@
-/src-tauri/target
-/src-tauri/gen
 .ref-repos/
-/src-tauri/target-dist
-/dist
+/dist/
+.mygo/
+/build/
+node_modules/
+/src/mygo.ts
 /docs/
 /RESEARCH.md
-/scripts/diagnose-start.ps1
-/scripts/fs-probe.rs
