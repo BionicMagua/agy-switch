@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"agyswitch/internal/apperr"
+	"agyswitch/internal/applog"
 	"agyswitch/internal/core"
 	"agyswitch/internal/procs"
 )
@@ -14,7 +16,15 @@ import (
 type Bridge struct{}
 
 // Invoke dispatches a frontend command and returns its result or error.
-func (Bridge) Invoke(_ context.Context, cmd string, args json.RawMessage) (any, error) {
+func (b Bridge) Invoke(ctx context.Context, cmd string, args json.RawMessage) (any, error) {
+	result, err := b.invoke(ctx, cmd, args)
+	if err != nil {
+		return nil, apperr.LogAndTranslate(applog.Error, cmd, err)
+	}
+	return result, nil
+}
+
+func (Bridge) invoke(_ context.Context, cmd string, args json.RawMessage) (any, error) {
 	switch cmd {
 	case "get_state":
 		return core.GetState()
@@ -101,7 +111,7 @@ func decodeArgs(cmd string, args json.RawMessage, dst any) error {
 		return fmt.Errorf("%s 参数无效: 需要 JSON 对象", cmd)
 	}
 	if err := json.Unmarshal(args, dst); err != nil {
-		return fmt.Errorf("%s 参数无效: %w", cmd, err)
+		return apperr.InvalidArgs(cmd, err)
 	}
 	return nil
 }

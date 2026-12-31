@@ -1,7 +1,6 @@
 package procs
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"agyswitch/internal/apperr"
 	"agyswitch/internal/paths"
 	"golang.org/x/sys/windows/registry"
 )
@@ -123,7 +123,7 @@ func RequireApp() (string, error) {
 		return "", err
 	}
 	if !isFile(exe) {
-		return "", fmt.Errorf("未找到 Antigravity（%s）。请确认已安装 Antigravity 桌面版", exe)
+		return "", apperr.AppNotFound(exe)
 	}
 	return exe, nil
 }

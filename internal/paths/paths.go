@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+
+	"agyswitch/internal/apperr"
 )
 
 const (
@@ -79,7 +81,7 @@ func ProfilesDir() (string, error) {
 		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o777); err != nil {
-		return "", err
+		return "", apperr.ProfileDirCreate(err)
 	}
 	return dir, nil
 }

@@ -1,6 +1,7 @@
 package launchconfig
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"agyswitch/internal/apperr"
 	"agyswitch/internal/paths"
 )
 
@@ -137,5 +139,25 @@ func TestWriteAtRemovesTemporaryFileOnRenameFailure(t *testing.T) {
 	temporary := filepath.Join(dir, fmt.Sprintf("launch.%d.tmp", os.Getpid()))
 	if _, err := os.Stat(temporary); !os.IsNotExist(err) {
 		t.Fatalf("temporary file cleanup: %v", err)
+	}
+}
+
+func TestReadAtRejectsInvalidUTF8WithLocalizedHint(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "launch.json")
+	if err := os.WriteFile(path, []byte{0xff, 0xfe, 0x00}, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ReadAt(path)
+	if err == nil {
+		t.Fatal("expected UTF-8 error")
+	}
+	if !errors.Is(err, apperr.ErrInvalidUTF8) {
+		t.Fatalf("errors.Is(err, ErrInvalidUTF8) = false for %v", err)
+	}
+	if strings.Contains(err.Error(), "stream did not contain valid UTF-8") {
+		t.Fatalf("ReadAt leaked English UTF-8 error: %q", err.Error())
+	}
+	if !strings.Contains(err.Error(), "launch.json") {
+		t.Fatalf("ReadAt error should guide checking/resetting launch.json: %q", err.Error())
 	}
 }

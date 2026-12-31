@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"agyswitch/internal/apperr"
+	"agyswitch/internal/winsec"
 )
 
 func noneExist(string) (bool, error) { return false, nil }
@@ -220,5 +223,30 @@ func TestStoreLoadReadAllAndActive(t *testing.T) {
 	ClearActive()
 	if _, ok := GetActive(); ok {
 		t.Fatal("cleared")
+	}
+}
+
+func TestCorruptProfileReturnsLocalizedErrorWithoutEnglishJSON(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	p, err := Path("corrupt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc, err := winsec.Protect([]byte(`{"name":"corrupt","saved_at":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, enc, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Load("corrupt")
+	if err == nil {
+		t.Fatal("expected corrupt profile error")
+	}
+	if !errors.Is(err, apperr.ErrProfileCorrupt) {
+		t.Fatalf("errors.Is(err, ErrProfileCorrupt) = false for %v", err)
+	}
+	if strings.Contains(err.Error(), "missing field") || !strings.Contains(err.Error(), "档案损坏") {
+		t.Fatalf("unexpected corrupt profile error: %q", err.Error())
 	}
 }

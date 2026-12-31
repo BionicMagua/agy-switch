@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"agyswitch/internal/apperr"
+	"agyswitch/internal/launchconfig"
 	"agyswitch/internal/procs"
 	"agyswitch/internal/profiles"
 	"agyswitch/internal/stored"
@@ -370,5 +372,131 @@ func TestClearFallbackRemovesFilesButNotDirectories(t *testing.T) {
 	}
 	if _, statErr := os.Stat(files[0]); statErr != nil {
 		t.Fatal("directory must not be removed")
+	}
+}
+
+func TestLoginNewSkipsLaunchAppWhenCredentialsRemain(t *testing.T) {
+	origADC := loginNewADCEnabled
+	origCurrent := loginNewCurrent
+	origRequire := loginNewRequireApp
+	origLoad := loginNewLoadConfig
+	origStop := loginNewStopPids
+	origBackup := loginNewBackupLive
+	origDelete := loginNewCredDelete
+	origClear := loginNewClearFall
+	origRead := loginNewReadLive
+	origActive := loginNewActiveFile
+	origRemove := loginNewRemoveFile
+	origLaunch := loginNewLaunchApp
+	t.Cleanup(func() {
+		loginNewADCEnabled = origADC
+		loginNewCurrent = origCurrent
+		loginNewRequireApp = origRequire
+		loginNewLoadConfig = origLoad
+		loginNewStopPids = origStop
+		loginNewBackupLive = origBackup
+		loginNewCredDelete = origDelete
+		loginNewClearFall = origClear
+		loginNewReadLive = origRead
+		loginNewActiveFile = origActive
+		loginNewRemoveFile = origRemove
+		loginNewLaunchApp = origLaunch
+	})
+
+	loginNewADCEnabled = func() bool { return false }
+	loginNewCurrent = func() (procs.AppProcs, error) { return procs.AppProcs{}, nil }
+	loginNewRequireApp = func() (string, error) { return `C:\Apps\Antigravity.exe`, nil }
+	loginNewLoadConfig = func() (launchconfig.LaunchSettings, error) { return launchconfig.LaunchSettings{}, nil }
+	loginNewStopPids = func([]uint32) error { return nil }
+	loginNewBackupLive = func() (*profiles.Profile, error) { return nil, nil }
+	loginNewCredDelete = func(string) error { return nil }
+	loginNewClearFall = func() error { return nil }
+	remaining := `{"token":{"refresh_token":"still-there"}}`
+	loginNewReadLive = func() (*string, error) { return &remaining, nil }
+	loginNewActiveFile = func() (string, error) { return filepath.Join(t.TempDir(), "active.txt"), nil }
+	loginNewRemoveFile = func(string) error { return nil }
+
+	launched := false
+	loginNewLaunchApp = func() error {
+		launched = true
+		return nil
+	}
+
+	_, err := LoginNew(procs.Keep)
+	if launched {
+		t.Fatal("LaunchApp must not be called when credentials remain after clearing")
+	}
+	if err == nil {
+		t.Fatal("expected error when credentials remain")
+	}
+	if !errors.Is(err, apperr.ErrCredentialsRemain) {
+		t.Fatalf("errors.Is(err, ErrCredentialsRemain) = false for %v", err)
+	}
+	if !strings.Contains(err.Error(), "本地凭据未能清除，Antigravity 未重启") {
+		t.Fatalf("unexpected error message: %q", err.Error())
+	}
+	if strings.Contains(err.Error(), "已重新打开 Antigravity") {
+		t.Fatalf("contradictory restart message must not appear: %q", err.Error())
+	}
+	if !strings.Contains(err.Error(), "Windows 凭据管理器") {
+		t.Fatalf("error message should include manual recovery guidance: %q", err.Error())
+	}
+}
+
+func TestLoginNewRestartsWhenCredDeleteFails(t *testing.T) {
+	origADC := loginNewADCEnabled
+	origCurrent := loginNewCurrent
+	origRequire := loginNewRequireApp
+	origLoad := loginNewLoadConfig
+	origStop := loginNewStopPids
+	origBackup := loginNewBackupLive
+	origDelete := loginNewCredDelete
+	origLaunch := loginNewLaunchApp
+	t.Cleanup(func() {
+		loginNewADCEnabled = origADC
+		loginNewCurrent = origCurrent
+		loginNewRequireApp = origRequire
+		loginNewLoadConfig = origLoad
+		loginNewStopPids = origStop
+		loginNewBackupLive = origBackup
+		loginNewCredDelete = origDelete
+		loginNewLaunchApp = origLaunch
+	})
+
+	loginNewADCEnabled = func() bool { return false }
+	loginNewCurrent = func() (procs.AppProcs, error) { return procs.AppProcs{}, nil }
+	loginNewRequireApp = func() (string, error) { return `C:\Apps\Antigravity.exe`, nil }
+	loginNewLoadConfig = func() (launchconfig.LaunchSettings, error) { return launchconfig.LaunchSettings{}, nil }
+	loginNewStopPids = func([]uint32) error { return nil }
+	loginNewBackupLive = func() (*profiles.Profile, error) { return nil, nil }
+	loginNewCredDelete = func(string) error { return apperr.Win32(apperr.KindCredDelete, "CredDeleteW", os.ErrPermission) }
+
+	launched := false
+	loginNewLaunchApp = func() error {
+		launched = true
+		return nil
+	}
+
+	_, err := LoginNew(procs.Keep)
+	if !launched {
+		t.Fatal("LaunchApp should still be called when CredDelete fails before live verification")
+	}
+	if err == nil || !strings.Contains(err.Error(), "已重新打开 Antigravity") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestDeleteProfileReturnsLocalizedError(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	err := DeleteProfile("missing-profile")
+	if err == nil {
+		t.Fatal("expected error deleting missing profile")
+	}
+	if !strings.HasPrefix(err.Error(), "删除档案失败: ") {
+		t.Fatalf("unexpected delete error: %q", err.Error())
+	}
+	var appErr *apperr.Error
+	if !errors.As(err, &appErr) || appErr.Kind != apperr.KindProfileDelete {
+		t.Fatalf("expected apperr.Error(KindProfileDelete), got %v", err)
 	}
 }

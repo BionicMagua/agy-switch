@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"agyswitch/internal/apperr"
 	"agyswitch/internal/paths"
 )
 
@@ -34,10 +35,10 @@ func ReadAt(path string) (LaunchSettings, error) {
 		return LaunchSettings{}, nil
 	}
 	if err != nil {
-		return LaunchSettings{}, fmt.Errorf("读取启动设置失败: %w", err)
+		return LaunchSettings{}, apperr.LaunchConfigRead(err)
 	}
 	if !utf8.Valid(data) {
-		return LaunchSettings{}, errors.New("读取启动设置失败: stream did not contain valid UTF-8")
+		return LaunchSettings{}, apperr.LaunchConfigUTF8()
 	}
 	const bom = "\uFEFF"
 	for bytes.HasPrefix(data, []byte(bom)) {
@@ -95,11 +96,11 @@ func WriteAt(path string, s LaunchSettings) error {
 		return errors.New("启动设置路径无效")
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
-		return fmt.Errorf("保存启动设置失败: %w", err)
+		return apperr.LaunchConfigWrite(err)
 	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
-		return fmt.Errorf("保存启动设置失败: %w", err)
+		return apperr.LaunchConfigWrite(err)
 	}
 	ext := filepath.Ext(path)
 	if ext == filepath.Base(path) {
@@ -115,7 +116,7 @@ func WriteAt(path string, s LaunchSettings) error {
 	}
 	if err != nil {
 		_ = os.Remove(temporary)
-		return fmt.Errorf("保存启动设置失败: %w", err)
+		return apperr.LaunchConfigWrite(err)
 	}
 	return nil
 }
@@ -156,7 +157,7 @@ func Command(exe string, s LaunchSettings, elevated bool) (*exec.Cmd, error) {
 			// Windows resolves the command path against cmd.Dir in os/exec.
 			absolute, err := filepath.Abs(exe)
 			if err != nil {
-				return nil, err
+				return nil, apperr.LaunchConfigRead(err)
 			}
 			cmd.Path = absolute
 		}

@@ -22,6 +22,17 @@ func Startup(msg string) {
 	}
 }
 
+func Error(context, detail string) {
+	if detail == "" {
+		return
+	}
+	if context == "" {
+		Startup("error: " + detail)
+		return
+	}
+	Startup(fmt.Sprintf("error [%s]: %s", context, detail))
+}
+
 func appendLine(path, line string) {
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o666)
 	if err != nil {

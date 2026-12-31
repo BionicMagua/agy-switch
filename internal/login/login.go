@@ -3,13 +3,13 @@ package login
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"agyswitch/internal/apperr"
 	"agyswitch/internal/paths"
 	"agyswitch/internal/stored"
 	"agyswitch/internal/winsec"
@@ -92,11 +92,7 @@ func ReadLiveSnapshot() (Snapshot, error) {
 			if errors.Is(err, fs.ErrNotExist) {
 				continue
 			}
-			var pe *fs.PathError
-			if errors.As(err, &pe) {
-				err = pe.Err
-			}
-			return Snapshot{}, fmt.Errorf("无法检查登录文件 %s: %v", path, err)
+			return Snapshot{}, apperr.LoginFileStat(path, err)
 		}
 		c := Candidate{At: info.ModTime(), Source: path}
 		if data, err := os.ReadFile(path); err == nil && utf8.Valid(data) {
