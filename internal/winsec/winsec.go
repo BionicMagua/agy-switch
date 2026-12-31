@@ -10,6 +10,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"agyswitch/internal/apperr"
 	"golang.org/x/sys/windows"
 )
 
@@ -56,7 +57,7 @@ func Protect(plain []byte) ([]byte, error) {
 	input := dpapiInput(plain)
 	var output windows.DataBlob
 	if err := windows.CryptProtectData(&input, nil, nil, 0, nil, 0, &output); err != nil {
-		return nil, fmt.Errorf("CryptProtectData 失败 (错误码 %d)", err)
+		return nil, apperr.Win32(apperr.KindDPAPIProtect, "CryptProtectData", err)
 	}
 	return copyDPAPIOutput(output), nil
 }
@@ -65,7 +66,7 @@ func Unprotect(enc []byte) ([]byte, error) {
 	input := dpapiInput(enc)
 	var output windows.DataBlob
 	if err := windows.CryptUnprotectData(&input, nil, nil, 0, nil, 0, &output); err != nil {
-		return nil, fmt.Errorf("CryptUnprotectData 失败 (错误码 %d)", err)
+		return nil, apperr.Win32(apperr.KindDPAPIUnprotect, "CryptUnprotectData", err)
 	}
 	return copyDPAPIOutput(output), nil
 }
@@ -92,7 +93,7 @@ func CredReadAt(target string) (blob []byte, lastWritten time.Time, found bool, 
 		if callErr == windows.ERROR_NOT_FOUND {
 			return nil, time.Time{}, false, nil
 		}
-		return nil, time.Time{}, false, fmt.Errorf("CredReadW 失败 (错误码 %d)", callErr)
+		return nil, time.Time{}, false, apperr.Win32(apperr.KindCredRead, "CredReadW", callErr)
 	}
 	defer credFree.Call(uintptr(unsafe.Pointer(cred)))
 
@@ -134,7 +135,7 @@ func CredWrite(target, user string, blob []byte) error {
 	}
 	ok, _, err := credWriteW.Call(uintptr(unsafe.Pointer(&cred)), 0)
 	if uint32(ok) == 0 {
-		return fmt.Errorf("CredWriteW 失败 (错误码 %d)", err)
+		return apperr.Win32(apperr.KindCredWrite, "CredWriteW", err)
 	}
 	return nil
 }
@@ -142,7 +143,7 @@ func CredWrite(target, user string, blob []byte) error {
 func CredDelete(target string) error {
 	ok, _, err := credDeleteW.Call(uintptr(unsafe.Pointer(wide(target))), credTypeGeneric, 0)
 	if uint32(ok) == 0 && err != windows.ERROR_NOT_FOUND {
-		return fmt.Errorf("CredDeleteW 失败 (错误码 %d)", err)
+		return apperr.Win32(apperr.KindCredDelete, "CredDeleteW", err)
 	}
 	return nil
 }
@@ -150,13 +151,13 @@ func CredDelete(target string) error {
 func IsElevated() (bool, error) {
 	var token windows.Token
 	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &token); err != nil {
-		return false, fmt.Errorf("读取进程权限失败 (%d)", err)
+		return false, apperr.Win32(apperr.KindProcessPrivilege, "OpenProcessToken", err)
 	}
 	defer token.Close()
 
 	var elevation, returned uint32
 	if err := windows.GetTokenInformation(token, windows.TokenElevation, (*byte)(unsafe.Pointer(&elevation)), uint32(unsafe.Sizeof(elevation)), &returned); err != nil {
-		return false, fmt.Errorf("读取进程权限失败 (%d)", err)
+		return false, apperr.Win32(apperr.KindProcessPrivilege, "GetTokenInformation", err)
 	}
 	return elevation != 0, nil
 }
@@ -164,19 +165,19 @@ func IsElevated() (bool, error) {
 func IntegrityLevel() (uint32, error) {
 	var token windows.Token
 	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &token); err != nil {
-		return 0, fmt.Errorf("读取进程完整性级别失败 (%d)", err)
+		return 0, apperr.Win32(apperr.KindProcessIntegrity, "OpenProcessToken", err)
 	}
 	defer token.Close()
 
 	var needed uint32
 	if err := windows.GetTokenInformation(token, windows.TokenIntegrityLevel, nil, 0, &needed); err != windows.ERROR_INSUFFICIENT_BUFFER {
-		return 0, fmt.Errorf("读取进程完整性级别失败 (%d)", err)
+		return 0, apperr.Win32(apperr.KindProcessIntegrity, "GetTokenInformation", err)
 	}
 	// Use pointer-sized words to align TOKEN_MANDATORY_LABEL and its SID pointer.
 	wordSize := uint32(unsafe.Sizeof(uintptr(0)))
 	buffer := make([]uintptr, (needed+wordSize-1)/wordSize)
 	if err := windows.GetTokenInformation(token, windows.TokenIntegrityLevel, (*byte)(unsafe.Pointer(&buffer[0])), needed, &needed); err != nil {
-		return 0, fmt.Errorf("读取进程完整性级别失败 (%d)", err)
+		return 0, apperr.Win32(apperr.KindProcessIntegrity, "GetTokenInformation", err)
 	}
 	label := (*windows.Tokenmandatorylabel)(unsafe.Pointer(&buffer[0]))
 	if count := label.Label.Sid.SubAuthorityCount(); count != 0 {

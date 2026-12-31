@@ -4,12 +4,15 @@ package winsec
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
+	"agyswitch/internal/apperr"
 	"golang.org/x/sys/windows"
 )
 
@@ -40,8 +43,18 @@ func TestDPAPIRoundTrip(t *testing.T) {
 
 func TestUnprotectInvalidBlob(t *testing.T) {
 	got, err := Unprotect([]byte("invalid DPAPI data"))
-	if got != nil || err == nil || !regexp.MustCompile(`^CryptUnprotectData 失败 \(错误码 [0-9]+\)$`).MatchString(err.Error()) {
-		t.Fatalf("Unprotect() = %x, %v", got, err)
+	if got != nil || err == nil {
+		t.Fatalf("Unprotect() = %x, %v; want nil, error", got, err)
+	}
+	if strings.Contains(err.Error(), "CryptUnprotectData") || regexp.MustCompile(`错误码\s*[0-9]+`).MatchString(err.Error()) {
+		t.Fatalf("Unprotect() leaked raw Win32 details: %q", err.Error())
+	}
+	if !strings.Contains(err.Error(), "无法解密本地档案") {
+		t.Fatalf("Unprotect() = %q; want localized Chinese recovery message", err.Error())
+	}
+	var appErr *apperr.Error
+	if !errors.As(err, &appErr) || appErr.Op != "CryptUnprotectData" || !appErr.HasCode {
+		t.Fatalf("Unprotect() typed error metadata = %+v, want Op=CryptUnprotectData with error code", appErr)
 	}
 }
 

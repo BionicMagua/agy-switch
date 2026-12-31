@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"agyswitch/internal/apperr"
 	"agyswitch/internal/paths"
 	"agyswitch/internal/winsec"
 )
@@ -81,7 +82,7 @@ func Load(name string) (Profile, error) {
 func loadFile(p string) (Profile, error) {
 	enc, err := os.ReadFile(p)
 	if err != nil {
-		return Profile{}, fmt.Errorf("读取档案失败: %v", unwrapPath(err))
+		return Profile{}, apperr.ProfileRead(err)
 	}
 	plain, err := winsec.Unprotect(enc)
 	if err != nil {
@@ -89,7 +90,7 @@ func loadFile(p string) (Profile, error) {
 	}
 	prof, err := decode(plain)
 	if err != nil {
-		return Profile{}, fmt.Errorf("档案损坏: %v", err)
+		return Profile{}, apperr.ProfileDecode(err)
 	}
 	return prof, nil
 }
@@ -98,7 +99,7 @@ func loadFile(p string) (Profile, error) {
 func Store(p Profile) error {
 	plain, err := encode(p)
 	if err != nil {
-		return err
+		return apperr.ProfileEncode(err)
 	}
 	enc, err := winsec.Protect(plain)
 	if err != nil {
@@ -110,11 +111,11 @@ func Store(p Profile) error {
 	}
 	tmp := path + ".tmp" // with_extension("bin.tmp")
 	if err := os.WriteFile(tmp, enc, 0o666); err != nil {
-		return unwrapPath(err)
+		return apperr.ProfileWrite(err)
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		_ = os.Remove(tmp)
-		return fmt.Errorf("保存档案失败: %v", unwrapPath(err))
+		return apperr.ProfileWrite(err)
 	}
 	return nil
 }
@@ -130,7 +131,7 @@ func ReadAll() ([]Loaded, error) {
 		return []Loaded{}, nil
 	}
 	if err != nil {
-		return nil, unwrapPath(err)
+		return nil, apperr.ProfileList(err)
 	}
 	out := []Loaded{}
 	for _, e := range entries {
@@ -139,12 +140,12 @@ func ReadAll() ([]Loaded, error) {
 			continue
 		}
 		if err := ValidName(stem); err != nil {
-			out = append(out, Loaded{Err: fmt.Errorf("档案「%s」读取失败: %v", stem, err)})
+			out = append(out, Loaded{Err: fmt.Errorf("档案「%s」读取失败: %w", stem, err)})
 			continue
 		}
 		prof, err := loadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
-			out = append(out, Loaded{Err: fmt.Errorf("档案「%s」读取失败: %v", stem, err)})
+			out = append(out, Loaded{Err: fmt.Errorf("档案「%s」读取失败: %w", stem, err)})
 			continue
 		}
 		out = append(out, Loaded{Profile: prof})
@@ -182,7 +183,7 @@ func SetActive(name string) error {
 		return err
 	}
 	if err := os.WriteFile(p, []byte(name), 0o666); err != nil {
-		return unwrapPath(err)
+		return apperr.ActiveWrite(err)
 	}
 	return nil
 }
@@ -319,13 +320,4 @@ func decode(data []byte) (Profile, error) {
 		}
 	}
 	return p, nil
-}
-
-// unwrapPath 去掉 *fs.PathError 的操作与路径前缀，与 Rust io::Error 的展示一致（只有系统错误信息）。
-func unwrapPath(err error) error {
-	var pe *os.PathError
-	if errors.As(err, &pe) {
-		return pe.Err
-	}
-	return err
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -96,10 +98,13 @@ func TestBridgeRejectsInvalidCliPolicy(t *testing.T) {
 		{cmd: "login_new", args: json.RawMessage(`{"cliPolicy":"invalid"}`)},
 	} {
 		t.Run(tc.cmd, func(t *testing.T) {
+			t.Setenv("LOCALAPPDATA", t.TempDir())
 			result, err := (Bridge{}).Invoke(context.Background(), tc.cmd, tc.args)
-			const want = "unknown variant `invalid`, expected `keep` or `close`"
-			if result != nil || err == nil || err.Error() != want {
-				t.Fatalf("Invoke(%q) = %v, %v; want nil, %q", tc.cmd, result, err, want)
+			if result != nil || err == nil {
+				t.Fatalf("Invoke(%q) = %v, %v; want nil and error", tc.cmd, result, err)
+			}
+			if strings.Contains(err.Error(), "unknown variant") || !strings.Contains(err.Error(), "CLI") {
+				t.Fatalf("Invoke(%q) error = %q; want localized Chinese CLI policy hint", tc.cmd, err.Error())
 			}
 		})
 	}
@@ -139,5 +144,24 @@ func TestBridgeLaunchSettings(t *testing.T) {
 				t.Errorf("Invoke(get_launch_settings, %q) = %v, %v; want %v, nil", args, result, err, want)
 			}
 		}
+	}
+}
+
+func TestBridgeLogsDiagnosticsAndHidesEnglishJSONErrors(t *testing.T) {
+	local := t.TempDir()
+	t.Setenv("LOCALAPPDATA", local)
+	_, err := (Bridge{}).Invoke(context.Background(), "save_profile", json.RawMessage(`{bad`))
+	if err == nil {
+		t.Fatal("expected JSON argument error")
+	}
+	if strings.Contains(err.Error(), "invalid character") || !strings.Contains(err.Error(), "save_profile 参数无效") {
+		t.Fatalf("unexpected error: %q", err.Error())
+	}
+	logData, readErr := os.ReadFile(filepath.Join(local, "agy-switch", "startup.log"))
+	if readErr != nil {
+		t.Fatalf("expected diagnostic log to be written: %v", readErr)
+	}
+	if !strings.Contains(string(logData), "error [save_profile]:") || !strings.Contains(string(logData), "invalid character") {
+		t.Fatalf("startup.log missing raw diagnostic details: %s", logData)
 	}
 }

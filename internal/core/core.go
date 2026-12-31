@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"agyswitch/internal/apperr"
 	"agyswitch/internal/applog"
 	"agyswitch/internal/launchconfig"
 	"agyswitch/internal/login"
@@ -69,15 +70,6 @@ var opMu sync.Mutex
 
 func ptr[T any](v T) *T { return &v }
 
-// unwrapPath 去掉 *fs.PathError 的操作与路径前缀，与 Rust io::Error 的展示一致。
-func unwrapPath(err error) error {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
-		return pe.Err
-	}
-	return err
-}
-
 // removeFile 等价于 Rust fs::remove_file：只删除文件，不删除目录。
 func removeFile(path string) error {
 	p, err := windows.UTF16PtrFromString(path)
@@ -104,13 +96,23 @@ func GetState() (State, error) {
 	var live, source *string
 	if liveErr == nil {
 		live, source = snap.Raw, snap.Source
+	} else {
+		liveErr = apperr.LogAndTranslate(applog.Error, "get_state.live", liveErr)
 	}
 	saved, err := profiles.ReadAll()
 	if err != nil {
 		return State{}, err
 	}
+	for i := range saved {
+		if saved[i].Err != nil {
+			saved[i].Err = apperr.LogAndTranslate(applog.Error, "get_state.profile", saved[i].Err)
+		}
+	}
 	last, hasLast := profiles.GetActive()
 	p, pErr := procs.Current()
+	if pErr != nil {
+		pErr = apperr.LogAndTranslate(applog.Error, "get_state.procs", pErr)
+	}
 	state := BuildState(live, liveErr, saved, last, hasLast, p, pErr)
 	state.CurrentSource = source
 	return state, nil
@@ -239,11 +241,11 @@ func LaunchApp() error {
 			if errors.As(err, &exitErr) {
 				return errors.New("无法经桌面启动 Antigravity，请用普通权限运行 AGY Switch 后重试")
 			}
-			return fmt.Errorf("无法经桌面启动 Antigravity: %v", err)
+			return apperr.LaunchAppDesktop(err)
 		}
 	} else {
 		if err := cmd.Start(); err != nil {
-			return fmt.Errorf("无法启动 Antigravity: %v", err)
+			return apperr.LaunchAppStart(err)
 		}
 		_ = cmd.Process.Release()
 	}
@@ -278,9 +280,9 @@ func FinishRestart(op error, restart bool, launch func() error) error {
 	case op == nil:
 		return launched
 	case launched == nil:
-		return fmt.Errorf("%s。已重新打开 Antigravity", op)
+		return fmt.Errorf("%w。已重新打开 Antigravity", op)
 	default:
-		return fmt.Errorf("%s。重新打开也失败: %s", op, launched)
+		return fmt.Errorf("%w。重新打开也失败: %w", op, launched)
 	}
 }
 
@@ -288,7 +290,7 @@ func FinishRestart(op error, restart bool, launch func() error) error {
 
 func removeIfExists(path string) error {
 	if err := removeFile(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("删除 %s 失败: %v", path, err)
+		return apperr.FallbackClean(path, err)
 	}
 	return nil
 }
@@ -499,7 +501,7 @@ func DeleteProfile(name string) error {
 		return err
 	}
 	if err := removeFile(path); err != nil {
-		return err
+		return apperr.ProfileDelete(err)
 	}
 	if last, ok := profiles.GetActive(); ok && last == name {
 		af, err := paths.ActiveFile()
@@ -582,7 +584,8 @@ func SwitchProfile(name string, policy procs.CliPolicy, force bool) (SwitchResul
 			}
 		case err == nil:
 		case force:
-			outcome.Warning = ptr(fmt.Sprintf("已强制切换；当前登录未能备份: %s", err))
+			translated := apperr.LogAndTranslate(applog.Error, "switch_profile.backup", err)
+			outcome.Warning = ptr(fmt.Sprintf("已强制切换；当前登录未能备份: %s", translated))
 		default:
 			return err
 		}
@@ -600,10 +603,10 @@ func SwitchProfile(name string, policy procs.CliPolicy, force bool) (SwitchResul
 				return err
 			}
 			if err := os.MkdirAll(filepath.Dir(adcPath), 0o777); err != nil {
-				return unwrapPath(err)
+				return apperr.ADCWrite(err)
 			}
 			if err := os.WriteFile(adcPath, []byte(*target.ADC), 0o666); err != nil {
-				return unwrapPath(err)
+				return apperr.ADCWrite(err)
 			}
 		}
 		return profiles.SetActive(name)
@@ -623,15 +626,30 @@ func SwitchProfile(name string, policy procs.CliPolicy, force bool) (SwitchResul
 	return outcome, nil
 }
 
+var (
+	loginNewADCEnabled = ADCEnabled
+	loginNewCurrent    = procs.Current
+	loginNewRequireApp = procs.RequireApp
+	loginNewLoadConfig = launchconfig.Load
+	loginNewStopPids   = procs.StopPids
+	loginNewBackupLive = BackupLive
+	loginNewCredDelete = winsec.CredDelete
+	loginNewClearFall  = ClearFallback
+	loginNewReadLive   = login.ReadLive
+	loginNewActiveFile = paths.ActiveFile
+	loginNewRemoveFile = removeFile
+	loginNewLaunchApp  = LaunchApp
+)
+
 // LoginNew 登录新账号：回存当前账号后只清除本机凭据并重启 Antigravity。
 // 不调用 Antigravity 的退出登录，因此不会吊销已保存档案里的 token。
 func LoginNew(policy procs.CliPolicy) (SwitchResult, error) {
 	opMu.Lock()
 	defer opMu.Unlock()
-	if ADCEnabled() {
+	if loginNewADCEnabled() {
 		return SwitchResult{}, errors.New("Antigravity 已开启 ADC 登录，清除凭据后仍会自动用 ADC 账号登录。请先在 Antigravity 中关闭 ADC 再试")
 	}
-	p, err := procs.Current()
+	p, err := loginNewCurrent()
 	if err != nil {
 		return SwitchResult{}, err
 	}
@@ -639,50 +657,52 @@ func LoginNew(policy procs.CliPolicy) (SwitchResult, error) {
 	if err != nil {
 		return SwitchResult{}, err
 	}
-	if _, err := procs.RequireApp(); err != nil {
+	if _, err := loginNewRequireApp(); err != nil {
 		return SwitchResult{}, err
 	}
-	if _, err := launchconfig.Load(); err != nil {
+	if _, err := loginNewLoadConfig(); err != nil {
 		return SwitchResult{}, err
 	}
 
-	if err := procs.StopPids(pids); err != nil {
+	if err := loginNewStopPids(pids); err != nil {
 		return SwitchResult{}, err
 	}
 	outcome := SwitchResult{RestartedDesktop: true}
 	if closeCli {
 		outcome.ClosedCli = len(p.CliPIDs)
 	}
+	shouldRestart := true
 	result := func() error {
 		// 进程退出后再回存一次，拿到最后刷新的 token。
-		old, err := BackupLive()
+		old, err := loginNewBackupLive()
 		if err != nil {
 			return err
 		}
 		if old != nil {
 			outcome.BackupName = ptr(old.Name)
 		}
-		if err := winsec.CredDelete(paths.CredTarget); err != nil {
+		if err := loginNewCredDelete(paths.CredTarget); err != nil {
 			return err
 		}
-		if err := ClearFallback(); err != nil {
+		if err := loginNewClearFall(); err != nil {
 			return err
 		}
-		live, err := login.ReadLive()
+		live, err := loginNewReadLive()
 		if err != nil {
 			return err
 		}
 		if live != nil {
-			return errors.New("本地凭据未能清除，Antigravity 未重启")
+			shouldRestart = false
+			return apperr.CredentialsRemain()
 		}
-		af, err := paths.ActiveFile()
+		af, err := loginNewActiveFile()
 		if err != nil {
 			return err
 		}
-		_ = removeFile(af)
+		_ = loginNewRemoveFile(af)
 		return nil
 	}()
-	if err := FinishRestart(result, true, LaunchApp); err != nil {
+	if err := FinishRestart(result, shouldRestart, loginNewLaunchApp); err != nil {
 		return SwitchResult{}, err
 	}
 	if policy == procs.Keep && p.CliCount() > 0 {

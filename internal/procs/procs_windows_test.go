@@ -1,12 +1,15 @@
 package procs
 
 import (
+	"errors"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"agyswitch/internal/apperr"
 	"agyswitch/internal/paths"
 )
 
@@ -161,5 +164,24 @@ func TestStopPidsChecksAgainAfterTwentyPolls(t *testing.T) {
 		if !slices.Equal(sleeps, wantSleeps) {
 			t.Fatalf("slept %v, want %v", sleeps, wantSleeps)
 		}
+	}
+}
+
+func TestParseCliPolicyReturnsLocalizedError(t *testing.T) {
+	if p, err := ParseCliPolicy("keep"); err != nil || p != Keep {
+		t.Fatalf("ParseCliPolicy(keep) = %q, %v", p, err)
+	}
+	if p, err := ParseCliPolicy("close"); err != nil || p != Close {
+		t.Fatalf("ParseCliPolicy(close) = %q, %v", p, err)
+	}
+	_, err := ParseCliPolicy("invalid")
+	if err == nil {
+		t.Fatal("expected error for invalid cliPolicy")
+	}
+	if !errors.Is(err, apperr.ErrInvalidCliPolicy) {
+		t.Fatalf("errors.Is(err, ErrInvalidCliPolicy) = false for %v", err)
+	}
+	if strings.Contains(err.Error(), "unknown variant") || !strings.Contains(err.Error(), "CLI") {
+		t.Fatalf("unexpected ParseCliPolicy error: %q", err.Error())
 	}
 }

@@ -2,7 +2,6 @@ package procs
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"agyswitch/internal/apperr"
 	"agyswitch/internal/paths"
 	"golang.org/x/sys/windows"
 	"golang.org/x/text/cases"
@@ -31,7 +31,7 @@ func ParseCliPolicy(s string) (CliPolicy, error) {
 	case Keep, Close:
 		return policy, nil
 	default:
-		return "", fmt.Errorf("unknown variant `%s`, expected `keep` or `close`", s)
+		return "", apperr.InvalidCliPolicy(s)
 	}
 }
 
@@ -162,7 +162,7 @@ func AppProcsAt(root string) (AppProcs, error) {
 	}
 	var currentSession uint32
 	if err := windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &currentSession); err != nil {
-		return AppProcs{}, fmt.Errorf("无法获取当前会话 ID (%d)", err)
+		return AppProcs{}, apperr.Win32(apperr.KindProcessEnum, "ProcessIdToSessionId", err)
 	}
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if snapshot == 0 && err == nil {
@@ -172,7 +172,7 @@ func AppProcsAt(root string) (AppProcs, error) {
 		}
 	}
 	if err != nil {
-		return AppProcs{}, fmt.Errorf("无法创建进程快照 (%d)", err)
+		return AppProcs{}, apperr.Win32(apperr.KindProcessEnum, "CreateToolhelp32Snapshot", err)
 	}
 	defer windows.CloseHandle(snapshot)
 
@@ -182,7 +182,7 @@ func AppProcsAt(root string) (AppProcs, error) {
 		if err == windows.ERROR_NO_MORE_FILES {
 			return AppProcs{}, nil
 		}
-		return AppProcs{}, fmt.Errorf("无法枚举进程 (%d)", err)
+		return AppProcs{}, apperr.Win32(apperr.KindProcessEnum, "Process32First", err)
 	}
 
 	var procs AppProcs
@@ -211,7 +211,7 @@ func AppProcsAt(root string) (AppProcs, error) {
 			return procs, nil
 		}
 		if err != nil {
-			return AppProcs{}, fmt.Errorf("枚举进程失败 (%d)", err)
+			return AppProcs{}, apperr.Win32(apperr.KindProcessEnum, "Process32Next", err)
 		}
 	}
 }
@@ -275,7 +275,7 @@ func StopPids(pids []uint32) error {
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: paths.CreateNoWindow}
 		var exitErr *exec.ExitError
 		if _, err := stopOutput(cmd); err != nil && !errors.As(err, &exitErr) {
-			return err
+			return apperr.ProcessStop(err)
 		}
 	}
 

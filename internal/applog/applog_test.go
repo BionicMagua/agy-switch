@@ -124,3 +124,17 @@ func TestStartupContinuesAfterLogFailure(t *testing.T) {
 		}
 	})
 }
+
+func TestErrorAppendsDiagnosticLine(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("LOCALAPPDATA", root)
+	setArgs(t)
+	Error("switch_profile", "CredWriteW: code=5: access is denied")
+	got, err := os.ReadFile(filepath.Join(root, "agy-switch", "startup.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "error [switch_profile]: CredWriteW: code=5: access is denied\n") {
+		t.Fatalf("startup.log = %q", got)
+	}
+}
