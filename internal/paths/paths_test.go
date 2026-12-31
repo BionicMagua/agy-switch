@@ -153,3 +153,68 @@ func TestSystemExeAndPowerShell(t *testing.T) {
 		t.Fatalf("PowerShell() process attributes = %+v", cmd.SysProcAttr)
 	}
 }
+
+func TestRedactPath(t *testing.T) {
+	t.Setenv("USERPROFILE", `C:\Users\Alice\`)
+	t.Setenv("LOCALAPPDATA", `C:\Users\Alice\AppData\Local`)
+	t.Setenv("APPDATA", `C:\Users\Alice\AppData\Roaming`)
+
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "userprofile exact",
+			in:   `C:\Users\Alice`,
+			want: `%USERPROFILE%`,
+		},
+		{
+			name: "userprofile child",
+			in:   `C:\Users\Alice\.gemini\jetski-standalone-oauth-token`,
+			want: `%USERPROFILE%\.gemini\jetski-standalone-oauth-token`,
+		},
+		{
+			name: "localappdata preferred over userprofile with mixed separators and case",
+			in:   `c:/users/alice/appdata/local/Programs/antigravity/Antigravity.exe`,
+			want: `%LOCALAPPDATA%/Programs/antigravity/Antigravity.exe`,
+		},
+		{
+			name: "appdata preferred over userprofile",
+			in:   `C:\USERS\ALICE\APPDATA\ROAMING\gcloud\application_default_credentials.json`,
+			want: `%APPDATA%\gcloud\application_default_credentials.json`,
+		},
+		{
+			name: "partial username prefix must not match",
+			in:   `C:\Users\Alice2\.gemini\token`,
+			want: `C:\Users\Alice2\.gemini\token`,
+		},
+		{
+			name: "non-user path unchanged",
+			in:   `D:\Apps\Antigravity\Antigravity.exe`,
+			want: `D:\Apps\Antigravity\Antigravity.exe`,
+		},
+		{
+			name: "empty path unchanged",
+			in:   "",
+			want: "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := RedactPath(tt.in); got != tt.want {
+				t.Fatalf("RedactPath(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+
+	t.Run("empty or unset env falls back safely", func(t *testing.T) {
+		t.Setenv("USERPROFILE", "")
+		unsetEnv(t, "LOCALAPPDATA")
+		unsetEnv(t, "APPDATA")
+		const p = `C:\Users\Alice\.gemini\token`
+		if got := RedactPath(p); got != p {
+			t.Fatalf("RedactPath(%q) with empty env = %q, want unchanged", p, got)
+		}
+	})
+}

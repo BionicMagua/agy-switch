@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"agyswitch/internal/paths"
 	"agyswitch/internal/procs"
 	"agyswitch/internal/profiles"
 	"agyswitch/internal/stored"
@@ -365,10 +367,119 @@ func TestClearFallbackRemovesFilesButNotDirectories(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := ClearFallback()
-	if err == nil || !strings.HasPrefix(err.Error(), "删除 "+files[0]+" 失败: ") {
-		t.Fatalf("err = %v", err)
+	wantPrefix := "删除 " + paths.RedactPath(files[0]) + " 失败: "
+	if err == nil || !strings.HasPrefix(err.Error(), wantPrefix) {
+		t.Fatalf("err = %v, want prefix %q", err, wantPrefix)
+	}
+	if strings.Contains(err.Error(), home) {
+		t.Fatalf("err leaked raw home path: %v", err)
 	}
 	if _, statErr := os.Stat(files[0]); statErr != nil {
 		t.Fatal("directory must not be removed")
+	}
+}
+
+func TestSaveResultJSON(t *testing.T) {
+	b, err := json.Marshal(SaveResult{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"warning":null}`; string(b) != want {
+		t.Fatalf("json = %s, want %s", b, want)
+	}
+	b, err = json.Marshal(SaveResult{Warning: strp("missing adc")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"warning":"missing adc"}`; string(b) != want {
+		t.Fatalf("json = %s, want %s", b, want)
+	}
+}
+
+func TestReadOptionalADC(t *testing.T) {
+	appData := t.TempDir()
+	t.Setenv("APPDATA", appData)
+	adcPath := filepath.Join(appData, "gcloud", "application_default_credentials.json")
+
+	// Missing file -> nil ADC + redacted warning.
+	adc, warn := readOptionalADC(adcPath)
+	if adc != nil || warn == nil || !strings.Contains(*warn, "%APPDATA%") || strings.Contains(*warn, appData) {
+		t.Fatalf("missing ADC = (%v, %v)", adc, warn)
+	}
+
+	// Unreadable path (directory) -> nil ADC + warning.
+	if err := os.MkdirAll(adcPath, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	adc, warn = readOptionalADC(adcPath)
+	if adc != nil || warn == nil || !strings.Contains(*warn, "无法读取 ADC 文件") {
+		t.Fatalf("unreadable ADC = (%v, %v)", adc, warn)
+	}
+	if err := os.Remove(adcPath); err != nil {
+		t.Fatal(err)
+	}
+
+	// Invalid UTF-8 -> nil ADC + warning.
+	if err := os.WriteFile(adcPath, []byte{0xff, 0xfe}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	adc, warn = readOptionalADC(adcPath)
+	if adc != nil || warn == nil || !strings.Contains(*warn, "不是有效 UTF-8") {
+		t.Fatalf("invalid UTF-8 ADC = (%v, %v)", adc, warn)
+	}
+
+	// Valid UTF-8 -> content returned, no warning.
+	if err := os.WriteFile(adcPath, []byte(`{"type":"authorized_user"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	adc, warn = readOptionalADC(adcPath)
+	if adc == nil || *adc != `{"type":"authorized_user"}` || warn != nil {
+		t.Fatalf("valid ADC = (%v, %v)", adc, warn)
+	}
+}
+
+func TestSaveProfileMissingADCWarning(t *testing.T) {
+	home := t.TempDir()
+	local := t.TempDir()
+	roaming := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("APPDATA", roaming)
+
+	liveFile := filepath.Join(home, ".gemini", "jetski-standalone-oauth-token")
+	if err := os.MkdirAll(filepath.Dir(liveFile), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	raw := personal(t, "adc-test@example.com", "refresh-1")
+	if err := os.WriteFile(liveFile, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	far := time.Now().Add(100 * 365 * 24 * time.Hour)
+	if err := os.Chtimes(liveFile, far, far); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := SaveProfile("work", true)
+	if err != nil {
+		t.Fatalf("SaveProfile with missing ADC failed: %v", err)
+	}
+	if res.Warning == nil || !strings.Contains(*res.Warning, "未包含 ADC") {
+		t.Fatalf("expected non-empty ADC warning, got %+v", res)
+	}
+	saved, err := profiles.Load("work")
+	if err != nil {
+		t.Fatalf("profiles.Load(work) = %v", err)
+	}
+	if saved.ADC != nil {
+		t.Fatalf("saved.ADC = %v, want nil", saved.ADC)
+	}
+
+	// Without includeADC, warning must be nil.
+	res, err = SaveProfile("work", false)
+	if err != nil {
+		t.Fatalf("SaveProfile(includeADC=false) = %v", err)
+	}
+	if res.Warning != nil {
+		t.Fatalf("unexpected warning when includeADC=false: %v", *res.Warning)
 	}
 }

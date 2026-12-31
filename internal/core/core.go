@@ -63,6 +63,11 @@ type SwitchResult struct {
 	ClosedCli        int     `json:"closed_cli"`
 }
 
+// SaveResult 是保存档案的结果。
+type SaveResult struct {
+	Warning *string `json:"warning"`
+}
+
 // opMu：命令在后台线程执行，改动凭据或档案的操作一次只跑一个。
 // GetState 与 GetLaunchSettings 不加锁（SwitchProfile 内部会调用 GetState）。
 var opMu sync.Mutex
@@ -94,6 +99,22 @@ func readString(path string) *string {
 		return nil
 	}
 	return ptr(string(data))
+}
+
+// readOptionalADC 读取可选的 ADC 凭据文件；缺失、不可读或非有效 UTF-8 时返回 nil 与非阻塞警告。
+func readOptionalADC(path string) (*string, *string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		redacted := paths.RedactPath(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, ptr(fmt.Sprintf("未找到 ADC 文件（%s），本次保存未包含 ADC 凭据", redacted))
+		}
+		return nil, ptr(fmt.Sprintf("无法读取 ADC 文件（%s），本次保存未包含 ADC 凭据: %v", redacted, unwrapPath(err)))
+	}
+	if !utf8.Valid(data) {
+		return nil, ptr(fmt.Sprintf("ADC 文件（%s）不是有效 UTF-8，本次保存未包含 ADC 凭据", paths.RedactPath(path)))
+	}
+	return ptr(string(data)), nil
 }
 
 // ---------- 状态 ----------
@@ -288,7 +309,7 @@ func FinishRestart(op error, restart bool, launch func() error) error {
 
 func removeIfExists(path string) error {
 	if err := removeFile(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("删除 %s 失败: %v", path, err)
+		return fmt.Errorf("删除 %s 失败: %v", paths.RedactPath(path), err)
 	}
 	return nil
 }
@@ -436,48 +457,49 @@ func BackupLive() (*profiles.Profile, error) {
 // ---------- 命令 ----------
 
 // SaveProfile 把当前登录保存为档案。
-func SaveProfile(name string, includeADC bool) error {
+func SaveProfile(name string, includeADC bool) (SaveResult, error) {
 	opMu.Lock()
 	defer opMu.Unlock()
 	if err := profiles.ValidName(name); err != nil {
-		return err
+		return SaveResult{}, err
 	}
 	live, err := login.ReadLive()
 	if err != nil {
-		return err
+		return SaveResult{}, err
 	}
 	if live == nil {
-		return errors.New("当前没有有效登录：请先在 Antigravity 中登录，再保存")
+		return SaveResult{}, errors.New("当前没有有效登录：请先在 Antigravity 中登录，再保存")
 	}
 	tokenJSON := *live
 	exists, err := profiles.Exists(name)
 	if err != nil {
-		return err
+		return SaveResult{}, err
 	}
 	if exists {
 		old, err := profiles.Load(name)
 		if err != nil {
-			return err
+			return SaveResult{}, err
 		}
 		a, err := stored.Parse(old.TokenJSON, "档案")
 		if err != nil {
-			return err
+			return SaveResult{}, err
 		}
 		b, err := stored.Parse(tokenJSON, "当前登录")
 		if err != nil {
-			return err
+			return SaveResult{}, err
 		}
 		if !stored.SameLogin(a, b) {
-			return errors.New("此名称已用于其他账号或项目，请给新账号使用不同的档案名")
+			return SaveResult{}, errors.New("此名称已用于其他账号或项目，请给新账号使用不同的档案名")
 		}
 	}
 	var adc *string
+	var warning *string
 	if includeADC {
 		p, err := paths.ADCFile()
 		if err != nil {
-			return err
+			return SaveResult{}, err
 		}
-		adc = readString(p)
+		adc, warning = readOptionalADC(p)
 	}
 	if err := profiles.Store(profiles.Profile{
 		Name:      name,
@@ -485,9 +507,12 @@ func SaveProfile(name string, includeADC bool) error {
 		TokenJSON: tokenJSON,
 		ADC:       adc,
 	}); err != nil {
-		return err
+		return SaveResult{}, err
 	}
-	return profiles.SetActive(name)
+	if err := profiles.SetActive(name); err != nil {
+		return SaveResult{}, err
+	}
+	return SaveResult{Warning: warning}, nil
 }
 
 // DeleteProfile 删除档案；若它是上次选择的档案，同时清除 active.txt。

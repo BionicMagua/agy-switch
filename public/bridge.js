@@ -42,6 +42,7 @@
   var currentWindow = Object.freeze({
     minimize: windowCall('minimize'),
     toggleMaximize: windowCall('toggleMaximize'),
+    isMaximized: windowCall('isMaximized'),
     close: windowCall('close'),
   });
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"agyswitch/internal/applog"
@@ -12,6 +13,57 @@ import (
 	"agyswitch/internal/winsec"
 	"github.com/egoist/mygo"
 )
+
+type focusableWindow interface {
+	IsDestroyed() bool
+	Restore()
+	Show()
+	Focus()
+}
+
+type windowFocusCoordinator struct {
+	mu           sync.Mutex
+	win          focusableWindow
+	pendingFocus bool
+}
+
+func (c *windowFocusCoordinator) RequestFocus() {
+	c.mu.Lock()
+	w := c.win
+	if w == nil {
+		c.pendingFocus = true
+		c.mu.Unlock()
+		return
+	}
+	c.mu.Unlock()
+	focusWindow(w)
+}
+
+func (c *windowFocusCoordinator) SetWindow(w focusableWindow) {
+	c.mu.Lock()
+	c.win = w
+	shouldFocus := c.pendingFocus && w != nil
+	c.pendingFocus = false
+	c.mu.Unlock()
+	if shouldFocus {
+		focusWindow(w)
+	}
+}
+
+func (c *windowFocusCoordinator) ClearPending() {
+	c.mu.Lock()
+	c.pendingFocus = false
+	c.mu.Unlock()
+}
+
+func focusWindow(w focusableWindow) {
+	if w == nil || w.IsDestroyed() {
+		return
+	}
+	w.Restore()
+	w.Show()
+	w.Focus()
+}
 
 // Run starts AGY Switch or generates the bridge bindings when MYGO_GENERATE is set.
 func Run() error {
@@ -23,28 +75,31 @@ func Run() error {
 		return nil
 	}
 
-	var mainWindow *mygo.Window
+	var focus windowFocusCoordinator
 	mygo.App.OnSecondInstance(func(_ []string, _ string) {
 		applog.Startup("duplicate launch: focusing existing window")
-		if mainWindow != nil && !mainWindow.IsDestroyed() {
-			mainWindow.Restore()
-			mainWindow.Show()
-			mainWindow.Focus()
-		}
+		focus.RequestFocus()
 	})
 	mygo.BindAs("Bridge", Bridge{})
 
 	var cacheDir string
 	var startupErr error
 	mygo.App.WhenReady(func() {
+		var mainWindow *mygo.Window
 		cacheDir, startupErr = prepareWebviewCache()
 		if startupErr == nil {
 			mainWindow, startupErr = openMainWindow(cacheDir)
 		}
 		if startupErr != nil {
+			focus.ClearPending()
 			reportStartupError(startupErr.Error())
 			mygo.App.Quit()
 			return
+		}
+		if mainWindow != nil {
+			focus.SetWindow(mainWindow)
+		} else {
+			focus.ClearPending()
 		}
 		applog.Startup("window ready")
 	})

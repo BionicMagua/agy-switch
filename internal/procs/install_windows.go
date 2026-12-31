@@ -123,7 +123,7 @@ func RequireApp() (string, error) {
 		return "", err
 	}
 	if !isFile(exe) {
-		return "", fmt.Errorf("未找到 Antigravity（%s）。请确认已安装 Antigravity 桌面版", exe)
+		return "", fmt.Errorf("未找到 Antigravity（%s）。请确认已安装 Antigravity 桌面版", paths.RedactPath(exe))
 	}
 	return exe, nil
 }
