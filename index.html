@@ -82,8 +82,10 @@
   .app-state { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; margin-right: 6px; border-radius: 999px; background: var(--pill); color: var(--ctl-fg); font-size: 11.5px; white-space: nowrap; }
   .app-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); }
   .app-state.on i { background: var(--green); }
+  .app-state.warn { color: var(--amber); }
+  .app-state.warn i { background: var(--amber); }
   /* Windows 窗口按钮，照 magpie 的 .wincap */
-  .wincap { display: flex; position: fixed; z-index: 40; top: 0; right: 0; height: 46px; }
+  .wincap { display: flex; position: fixed; z-index: 60; top: 0; right: 0; height: 46px; }
   .wincap button { width: 46px; height: 100%; display: grid; place-items: center; padding: 0; border-radius: 0; background: transparent; color: var(--fg); font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets", sans-serif; transition: background-color .1s ease, color .1s ease; }
   .wincap button:hover { background: color-mix(in srgb, var(--fg) 9%, transparent); }
   .wincap button:active { background: color-mix(in srgb, var(--fg) 6%, transparent); color: color-mix(in srgb, var(--fg) 70%, transparent); }
@@ -176,8 +178,11 @@
   .chip.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
   .chip .lib { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); flex: none; }
   .chip-input { height: 25px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--accent); background: var(--card); outline: none; width: 140px; font-size: 12px; flex: none; }
+  .chip-input.invalid { border-color: var(--red); }
   .chip-input:focus-visible { outline: none; }
   .chip-input::placeholder { color: var(--faint); }
+  .name-hint { font-size: 11.5px; line-height: 1.35; color: var(--muted); padding: 2px 4px 0 38px; flex: none; }
+  .name-hint.err { color: var(--red); }
 
   /* ---- 底部状态浮签：magpie 窗口的 .foot .status ---- */
   .status-line { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: calc(100vw - 32px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; line-height: 16px; font-weight: 500; padding: 3px 10px; border-radius: 11px; color: var(--muted); background: color-mix(in srgb, currentColor 16%, var(--card)); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 30%, transparent), 0 6px 20px rgba(0, 0, 0, .28); pointer-events: none; animation: fade-in .2s var(--ease); z-index: 30; }
@@ -233,7 +238,7 @@
 </header>
 <div class="wincap" id="wincap">
   <button type="button" data-cap="min" title="最小化" tabindex="-1">&#xE921;</button>
-  <button type="button" data-cap="max" title="最大化" tabindex="-1">&#xE922;</button>
+  <button type="button" data-cap="max" title="最大化" aria-label="最大化" tabindex="-1">&#xE922;</button>
   <button type="button" data-cap="close" title="关闭" tabindex="-1">&#xE8BB;</button>
 </div>
 
@@ -254,6 +259,7 @@
       <svg viewBox="0 0 16 16" width="11" height="11"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span id="saveLabel">保存当前</span>
     </button>
   </section>
+  <div class="name-hint" id="nameHint" role="status" aria-live="polite" hidden>1~50 字符，不能含 \ / : * ? " &lt; &gt; | . 或首尾空格</div>
 </main>
 
 <main class="view" id="view-current" hidden>
@@ -306,12 +312,27 @@ let launchSettingsReady = false;
 
 // 窗口按钮
 const win = () => T.window.getCurrentWindow();
-$('wincap').onclick = (ev) => {
+async function syncMaximizeButton() {
+  const btn = document.querySelector('#wincap button[data-cap="max"]');
+  if (!btn) return;
+  try {
+    const maximized = Boolean(await win().isMaximized());
+    btn.textContent = maximized ? '\uE923' : '\uE922';
+    const label = maximized ? '还原' : '最大化';
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+  } catch {}
+}
+$('wincap').onclick = async (ev) => {
   const cap = ev.target.closest('button')?.dataset.cap;
   if (cap === 'min') win().minimize();
-  else if (cap === 'max') win().toggleMaximize();
-  else if (cap === 'close') win().close();
+  else if (cap === 'max') {
+    try { await win().toggleMaximize(); } catch {}
+    await syncMaximizeButton();
+  } else if (cap === 'close') win().close();
 };
+window.addEventListener('resize', () => { syncMaximizeButton(); });
+syncMaximizeButton();
 
 // 设置项记住上次选择
 for (const id of ['adc']) {
@@ -401,7 +422,36 @@ $('debugMode').onchange = async () => {
 };
 $('restartApp').onclick = async () => {
   if (busy || !launchSettingsReady) return;
-  if ((!lastSt || lastSt.desktop_running || lastSt.process_error)
+  if (lastSt?.locked_desktop) {
+    const ans = await ask({
+      title: '无法自动关闭桌面端',
+      body: '检测到提权运行或无权关闭的 Antigravity 桌面端进程，AGY Switch 无法自动重启。\n\n请先手动退出 Antigravity 桌面端，再点下方按钮刷新重试。',
+      buttons: [
+        { id: 'retry', label: '已退出，刷新重试', primary: true },
+        { id: 'cancel', label: '取消' },
+      ],
+    });
+    if (ans === 'retry') await settle();
+    return;
+  }
+  if (!lastSt || lastSt.process_error) {
+    const rawErr = lastSt?.process_error ? String(lastSt.process_error) : '';
+    const errDetail = (typeof masked !== 'undefined' && masked)
+      ? rawErr.replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s:：,，;；)）]+/gi, '$1***')
+        .replace(/(\/(?:Users|home)\/)[^\/\s:：,，;；)）]+/g, '$1***')
+      : rawErr;
+    const body = errDetail
+      ? `无法检测 Antigravity 进程状态：${errDetail}\n\n若桌面端正在运行，重启会先关闭再重新打开它（不影响 agy CLI）。继续？`
+      : '尚未获取到 Antigravity 进程状态。若桌面端正在运行，重启会先关闭再重新打开它（不影响 agy CLI）。继续？';
+    if ((await ask({
+      title: '进程状态未知',
+      body,
+      buttons: [
+        { id: 'ok', label: '仍然重启', primary: true },
+        { id: 'cancel', label: '取消' },
+      ],
+    })) !== 'ok') return;
+  } else if (lastSt.desktop_running
     && (await ask({
       title: '重启 Antigravity',
       body: '将关闭并重新打开 Antigravity 桌面端（不影响 agy CLI）。继续？',
@@ -462,6 +512,14 @@ thumbTo(document.querySelector('#nav button.on'), false);
 function setNaming(on) {
   naming = on;
   $('name').hidden = !on;
+  const hint = $('nameHint');
+  if (hint) {
+    hint.hidden = !on;
+    hint.textContent = NAME_RULE_HINT;
+    hint.classList.remove('err');
+  }
+  $('name').classList.remove('invalid');
+  $('name').removeAttribute('aria-invalid');
   $('saveLabel').textContent = on ? '保存' : '保存当前';
   if (on) { $('name').value = ''; $('name').focus(); }
   else if (document.activeElement === document.body && !$('save').disabled) $('save').focus();
@@ -513,23 +571,49 @@ document.addEventListener('click', (ev) => {
 
 function render(st) {
   lastSt = st;
+  const isLocalPath = (s) => /[\\/]/.test(String(s || ''));
+  const maskText = (s) => {
+    const text = String(s ?? '');
+    if (!masked) return text;
+    return text
+      .replace(/「[^」]+」/g, '「已隐藏」')
+      .replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s:：,，;；)）]+/gi, '$1***')
+      .replace(/(\/(?:Users|home)\/)[^\/\s:：,，;；)）]+/g, '$1***');
+  };
   const r = $('running');
-  const desktopOn = !st.process_error && Boolean(st.desktop_running);
-  r.className = 'app-state' + (desktopOn ? ' on' : '');
-  r.lastElementChild.textContent = st.process_error ? '状态未知' : (st.desktop_running ? '桌面端 运行中' : '桌面端 未运行');
-  r.title = st.process_error || (st.desktop_running ? 'Antigravity 桌面端运行中' : 'Antigravity 桌面端未运行');
+  const lockedDesktop = !st.process_error && Boolean(st.locked_desktop);
+  const desktopOn = !st.process_error && !lockedDesktop && Boolean(st.desktop_running);
+  r.className = 'app-state' + (lockedDesktop ? ' warn' : (desktopOn ? ' on' : ''));
+  r.lastElementChild.textContent = st.process_error
+    ? '状态未知'
+    : (lockedDesktop ? '桌面端 已锁定' : (st.desktop_running ? '桌面端 运行中' : '桌面端 未运行'));
+  r.title = st.process_error
+    ? maskText(st.process_error)
+    : (lockedDesktop
+      ? '检测到提权运行或无权关闭的 Antigravity 桌面端进程，切换或重启前需手动退出'
+      : (st.desktop_running ? 'Antigravity 桌面端运行中' : 'Antigravity 桌面端未运行'));
 
   const cr = $('cliRunning');
   const cliCount = st.cli_count || 0;
-  const cliOn = !st.process_error && cliCount > 0;
-  cr.className = 'app-state' + (cliOn ? ' on' : '');
-  cr.lastElementChild.textContent = st.process_error ? '状态未知' : (cliCount > 0 ? `CLI ×${cliCount}` : 'CLI 未运行');
-  cr.title = st.process_error || (cliCount > 0 ? `检测到 ${cliCount} 个 agy CLI 会话正在运行` : 'agy CLI 未运行');
+  const lockedCli = !st.process_error && Boolean(st.locked_cli);
+  const cliOn = !st.process_error && !lockedCli && cliCount > 0;
+  cr.className = 'app-state' + (lockedCli ? ' warn' : (cliOn ? ' on' : ''));
+  cr.lastElementChild.textContent = st.process_error
+    ? '状态未知'
+    : (lockedCli ? (cliCount > 0 ? `CLI ×${cliCount} 已锁定` : 'CLI 已锁定') : (cliCount > 0 ? `CLI ×${cliCount}` : 'CLI 未运行'));
+  cr.title = st.process_error
+    ? maskText(st.process_error)
+    : (lockedCli
+      ? '检测到提权运行或无权关闭的 agy CLI 进程，无法自动关闭；切换时可保留 CLI 或手动退出'
+      : (cliCount > 0 ? `检测到 ${cliCount} 个 agy CLI 会话正在运行` : 'agy CLI 未运行'));
   const c = st.current;
   hasLogin = Boolean(c);
   $('save').disabled = busy || !hasLogin;
   if (!hasLogin && naming) setNaming(false);
   const ck = c && akey(c.email, st.active);
+  const curSrc = st.current_source || 'gemini:antigravity';
+  const curSrcHtml = isLocalPath(curSrc) ? pii(curSrc, ck) : esc(curSrc);
+  const curSrcTip = isLocalPath(curSrc) ? tip(curSrc, ck) : esc(curSrc);
 
   $('curChip').innerHTML = st.current_error
     ? '<span class="chip"><span>状态未知</span></span>'
@@ -538,7 +622,7 @@ function render(st) {
     : '<span class="chip" title="Antigravity 中没有登录"><span>未登录</span></span>';
 
   $('current').innerHTML = st.current_error
-    ? `<div class="empty-state"><b>登录状态读取失败</b>${esc(st.current_error)}</div>`
+    ? `<div class="empty-state"><b>登录状态读取失败</b>${esc(maskText(st.current_error))}</div>`
     : c
     ? `<div class="row acct">
         ${icon(c.email, ck)}
@@ -553,7 +637,7 @@ function render(st) {
       <div class="row kv"><span class="k2">区域</span><dd>${esc(c.region) || '-'}</dd></div>
       <div class="row kv"><span class="k2">套餐</span><dd>${esc(c.tier_display_name || c.user_tier) || '-'}</dd></div>
       <div class="row kv"><span class="k2">Token 过期</span><dd>${c.expiry ? esc(new Date(c.expiry).toLocaleString()) : '-'}</dd></div>
-      <div class="row kv"><span class="k2">凭据位置</span><dd class="mono">${esc(st.current_source || 'gemini:antigravity')}</dd></div>`
+      <div class="row kv"><span class="k2">凭据位置</span><dd class="mono" title="${curSrcTip}">${curSrcHtml}</dd></div>`
     : '<div class="empty-state"><b>未检测到本地登录</b>请先在 Antigravity 中完成登录，再点右上角刷新。</div>';
 
   $('list').innerHTML = st.profiles.length
@@ -577,7 +661,7 @@ function render(st) {
         <button class="sw ${p.active ? 'on' : ''}" role="switch" aria-checked="${p.active}" data-sw="${n}" aria-label="${p.active ? '当前账号' : '切换到'}${shown}" title="${p.active ? '当前账号' : '切换到此账号'}" ${p.active || busy ? 'disabled' : ''}></button>
       </div>`; }).join('')
     : `<div class="empty-state"><b>还没有档案</b>${hasLogin ? '点下方「保存当前」把这个登录存成档案。' : '先在 Antigravity 中登录，再回来点「保存当前」。'}</div>`;
-  const warnings = [st.current_error, st.process_error, ...(st.profile_errors || [])].filter(Boolean);
+  const warnings = [st.current_error, st.process_error, ...(st.profile_errors || [])].filter(Boolean).map(maskText);
   if (warnings.length) toast(warnings.join('；'), 'err');
 }
 
@@ -609,14 +693,67 @@ async function refresh() {
 // 用户操作结束后：作废进行中的旧结果，再强制取一次最新状态
 async function settle() { setBusy(false); refreshGen++; again = false; refreshing = false; await refresh(); }
 
+const NAME_RULE_HINT = '1~50 字符，不能含 \\ / : * ? " < > | . 或首尾空格';
+const FORBIDDEN_NAME_RE = /[\\/:*?"<>|.\u0000-\u001F\u007F-\u009F]/;
+
+function validateProfileName(raw) {
+  const value = String(raw ?? '');
+  const trimmed = value.trim();
+  if (!trimmed || Array.from(trimmed).length > 50) return '名称需为 1~50 个字符';
+  if (trimmed !== value || FORBIDDEN_NAME_RE.test(value)) {
+    return '名称不能包含 \\ / : * ? " < > | . 等字符，且首尾不能有空格';
+  }
+  return '';
+}
+
+function updateNameHint(err) {
+  const input = $('name');
+  const hint = $('nameHint');
+  if (err) {
+    input.classList.add('invalid');
+    input.setAttribute('aria-invalid', 'true');
+    if (hint) {
+      hint.textContent = err;
+      hint.classList.add('err');
+      hint.hidden = false;
+    }
+  } else {
+    input.classList.remove('invalid');
+    input.removeAttribute('aria-invalid');
+    if (hint) {
+      hint.textContent = NAME_RULE_HINT;
+      hint.classList.remove('err');
+    }
+  }
+}
+
 async function saveAs(name) {
   setBusy(true);
   try {
-    await invoke('save_profile', { name, includeAdc: $('adc').checked });
-    setNaming(false); toast(masked ? '已保存档案' : `已保存档案「${name}」`, 'ok');
+    const result = await invoke('save_profile', { name, includeAdc: $('adc').checked });
+    setNaming(false);
+    const savedMsg = masked ? '已保存档案' : `已保存档案「${name}」`;
+    if (result?.warning) {
+      toast(`${savedMsg}。注意：${result.warning}`, 'warn');
+    } else {
+      toast(savedMsg, 'ok');
+    }
   } catch (e) { toast(String(e), 'err'); }
   await settle();
   if (naming) $('name').focus();
+}
+
+function submitProfileName() {
+  const raw = $('name').value;
+  const err = validateProfileName(raw);
+  if (err) {
+    updateNameHint(err);
+    $('name').focus();
+    return false;
+  }
+  updateNameHint('');
+  saveAs(raw);
+  return true;
 }
 
 // 和 magpie 一样：名称框打开时，按下按钮不让输入框失焦，点击即保存
@@ -624,17 +761,22 @@ $('save').onmousedown = (e) => { if (naming) e.preventDefault(); };
 $('save').onclick = () => {
   if (busy) return;
   if (!naming) return setNaming(true);
-  const n = $('name').value.trim();
-  n ? saveAs(n) : $('name').focus();
+  submitProfileName();
 };
+$('name').addEventListener('input', () => {
+  const raw = $('name').value;
+  updateNameHint(raw ? validateProfileName(raw) : '');
+});
 $('name').addEventListener('keydown', (e) => {
   if (e.key === 'Escape') setNaming(false);
-  if (e.key === 'Enter' && !busy) { const n = $('name').value.trim(); if (n) saveAs(n); }
+  if (e.key === 'Enter' && !busy) submitProfileName();
 });
-$('name').addEventListener('blur', () => { if (!busy && !$('name').value.trim()) setNaming(false); });
+$('name').addEventListener('blur', () => { if (!busy && !$('name').value) setNaming(false); });
 
 function planFor(st) {
   if (!st || st.process_error) return 'unknown';
+  if (st.locked_desktop) return 'locked_desktop';
+  if (st.locked_cli) return 'locked_cli';
   if (st.cli_count > 0) return 'cli';
   if (st.desktop_running) return 'desktop';
   return 'direct';
@@ -644,58 +786,161 @@ async function chooseCliPolicy(action, st) {
   const plan = planFor(st);
   const force = Boolean(action?.force);
   const isLoginNew = action?.kind === 'loginNew' || action?.type === 'loginNew' || action === 'loginNew';
+  const op = force ? 'forceSwitch' : (isLoginNew ? 'loginNew' : 'switch');
   const who = masked ? '账号' : (action?.name ? `「${action.name}」` : '账号');
-  const cliN = plan === 'unknown' ? '所有' : `${st.cli_count}`;
+  const copyMap = {
+    switch: {
+      title: '切换账号',
+      lockedDesktopIntro: `无法自动关闭提权运行或受保护的 Antigravity 桌面端进程，因此暂不能切换到${who}。`,
+      cliKeep: '不关闭 CLI，直接切换',
+      cliClose: (n) => `关闭 ${n} 个 CLI 会话并切换`,
+      lockedCliKeep: '保留 CLI，继续切换',
+      unknownKeep: '不关闭 CLI，继续切换',
+      desktopOk: '关闭并重启桌面端',
+    },
+    forceSwitch: {
+      title: '强制切换',
+      lockedDesktopIntro: `无法自动关闭提权运行或受保护的 Antigravity 桌面端进程，因此暂不能强制切换到${who}。`,
+      cliKeep: '不关闭 CLI，强制切换',
+      cliClose: (n) => `关闭 ${n} 个 CLI 会话并强制切换`,
+      lockedCliKeep: '保留 CLI，强制切换',
+      unknownKeep: '不关闭 CLI，强制切换',
+      desktopOk: '关闭并重启桌面端',
+      directOk: '确认强制切换',
+    },
+    loginNew: {
+      title: '登录新账号',
+      lockedDesktopIntro: '无法自动关闭提权运行或受保护的 Antigravity 桌面端进程，因此暂不能清除凭据并登录新账号。',
+      cliKeep: '不关闭 CLI，继续登录新账号',
+      cliClose: (n) => `关闭 ${n} 个 CLI 会话并登录新账号`,
+      lockedCliKeep: '保留 CLI，继续登录新账号',
+      unknownKeep: '不关闭 CLI，继续登录新账号',
+      desktopOk: '关闭并重启，登录新账号',
+      directOk: '清除凭据并登录新账号',
+    },
+  };
+  const copy = copyMap[op];
+  const maskErr = (s) => {
+    const text = String(s ?? '');
+    if (!masked) return text;
+    return text
+      .replace(/([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s:：,，;；)）]+/gi, '$1***')
+      .replace(/(\/(?:Users|home)\/)[^\/\s:：,，;；)）]+/g, '$1***');
+  };
+  const lead = op === 'forceSwitch'
+    ? `强制切换到${who}会尝试备份当前登录；即使读取或备份失败，也会覆盖当前凭据。`
+    : (op === 'loginNew'
+      ? '将自动备份当前账号的最新凭据，清除本机登录凭据并打开 Antigravity 桌面端登录页（不会在服务端退出登录）。'
+      : '');
   const desktopHint = st?.desktop_running
     ? '\n\nAntigravity 桌面端会自动关闭并重新打开。'
-    : (plan === 'unknown' ? '\n\n若 Antigravity 桌面端正在运行，会自动关闭并重新打开。' : '');
+    : '';
 
-  if (force) {
-    const title = '强制切换';
-    if (plan === 'cli' || plan === 'unknown') {
-      const ans = await ask({
-        title,
-        body: `强制切换到${who}会尝试备份当前登录；即使读取或备份失败，也会覆盖当前凭据。\n\n新开的会话会直接使用新账号；不关闭的会话刷新 token 时可能写回旧账号。${desktopHint}`,
-        buttons: [
-          { id: 'keep', label: '不关闭 CLI，直接切换', primary: true },
-          { id: 'close', label: `关闭 ${cliN} 个 CLI 会话并切换`, danger: true },
-          { id: 'cancel', label: '取消' },
-        ],
-      });
-      return ans === 'keep' || ans === 'close' ? ans : null;
-    }
+  if (plan === 'locked_desktop') {
     const ans = await ask({
-      title,
-      body: `强制切换到${who}会尝试备份当前登录；即使读取或备份失败，也会覆盖当前凭据。${plan === 'desktop' ? '\n\nAntigravity 桌面端将关闭并重新打开。' : ''}`,
+      title: `${copy.title} · 桌面端已锁定`,
+      body: `${copy.lockedDesktopIntro}\n\n请先手动退出 Antigravity 桌面端，再点下方按钮刷新重试。`,
       buttons: [
-        { id: 'keep', label: plan === 'desktop' ? '关闭并重启桌面端' : '确认强制切换', primary: true },
+        { id: 'retry', label: '已退出，刷新重试', primary: true },
+        { id: 'cancel', label: '取消' },
+      ],
+    });
+    if (ans === 'retry') {
+      try {
+        const next = await invoke('get_state');
+        lastSt = next;
+        if (typeof render === 'function') render(next);
+        return chooseCliPolicy(action, next);
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  if (plan === 'unknown') {
+    const errText = st?.process_error ? `检测详情：${maskErr(st.process_error)}` : '尚未获取到进程状态。';
+    const bodyParts = [
+      lead,
+      `进程状态检测失败，无法确认 Antigravity 桌面端或 agy CLI 是否正在运行。\n${errText}`,
+      '你可以重新检测，或不关闭可能存在的 CLI 会话直接继续（若桌面端正在运行，后端会尝试关闭并重启）。',
+    ].filter(Boolean);
+    const ans = await ask({
+      title: `${copy.title} · 进程状态未知`,
+      body: bodyParts.join('\n\n'),
+      buttons: [
+        { id: 'retry', label: '重新检测', primary: true },
+        { id: 'keep', label: copy.unknownKeep },
+        { id: 'cancel', label: '取消' },
+      ],
+    });
+    if (ans === 'retry') {
+      try {
+        const next = await invoke('get_state');
+        lastSt = next;
+        if (typeof render === 'function') render(next);
+        return chooseCliPolicy(action, next);
+      } catch {
+        return null;
+      }
+    }
+    return ans === 'keep' ? 'keep' : null;
+  }
+
+  if (plan === 'locked_cli') {
+    const bodyParts = [
+      lead,
+      `检测到 ${st.cli_count || 1} 个提权运行或无权关闭的 agy CLI 会话，无法自动关闭。`,
+      `你可以保留这些 CLI 会话继续（旧会话刷新 token 时可能写回旧账号，必要时请手动重开），或先取消并手动退出它们。${desktopHint}`,
+    ].filter(Boolean);
+    const ans = await ask({
+      title: `${copy.title} · CLI 已锁定`,
+      body: bodyParts.join('\n\n'),
+      buttons: [
+        { id: 'keep', label: copy.lockedCliKeep, primary: true },
         { id: 'cancel', label: '取消' },
       ],
     });
     return ans === 'keep' ? 'keep' : null;
   }
 
-  if (isLoginNew) {
-    const title = '登录新账号';
-    if (plan === 'cli' || plan === 'unknown') {
-      const ans = await ask({
-        title,
-        body: `将自动备份当前账号的最新凭据，清除本机登录凭据并打开 Antigravity 桌面端登录页（不会在服务端退出登录）。\n\n新开的会话会直接使用新账号；不关闭的会话刷新 token 时可能写回旧账号。${desktopHint}`,
-        buttons: [
-          { id: 'keep', label: '不关闭 CLI，直接切换', primary: true },
-          { id: 'close', label: `关闭 ${cliN} 个 CLI 会话并切换`, danger: true },
-          { id: 'cancel', label: '取消' },
-        ],
-      });
-      return ans === 'keep' || ans === 'close' ? ans : null;
-    }
+  if (plan === 'cli') {
+    const bodyParts = [
+      lead,
+      `新开的会话会直接使用新账号；不关闭的会话刷新 token 时可能写回旧账号。${desktopHint}`,
+    ].filter(Boolean);
     const ans = await ask({
-      title,
+      title: copy.title,
+      body: bodyParts.join('\n\n'),
+      buttons: [
+        { id: 'keep', label: copy.cliKeep, primary: true },
+        { id: 'close', label: copy.cliClose(st.cli_count), danger: true },
+        { id: 'cancel', label: '取消' },
+      ],
+    });
+    return ans === 'keep' || ans === 'close' ? ans : null;
+  }
+
+  if (op === 'forceSwitch') {
+    const ans = await ask({
+      title: copy.title,
+      body: `${lead}${plan === 'desktop' ? '\n\nAntigravity 桌面端将关闭并重新打开。' : ''}`,
+      buttons: [
+        { id: 'keep', label: plan === 'desktop' ? copy.desktopOk : copy.directOk, primary: true },
+        { id: 'cancel', label: '取消' },
+      ],
+    });
+    return ans === 'keep' ? 'keep' : null;
+  }
+
+  if (op === 'loginNew') {
+    const ans = await ask({
+      title: copy.title,
       body: plan === 'desktop'
         ? '将关闭并重新打开 Antigravity 桌面端，自动备份当前账号的最新凭据，然后清除本机登录凭据供你登录新账号。\n\n不会在 Antigravity 中退出登录，已保存的档案仍可切回。'
         : '将自动备份当前账号的最新凭据，清除本机登录凭据并打开 Antigravity 桌面端登录页，供你登录新账号。\n\n不会在 Antigravity 中退出登录，已保存的档案仍可切回。',
       buttons: [
-        { id: 'keep', label: plan === 'desktop' ? '关闭并重启桌面端' : '继续', primary: true },
+        { id: 'keep', label: plan === 'desktop' ? copy.desktopOk : copy.directOk, primary: true },
         { id: 'cancel', label: '取消' },
       ],
     });
@@ -703,27 +948,15 @@ async function chooseCliPolicy(action, st) {
   }
 
   if (plan === 'direct') return 'keep';
-  if (plan === 'desktop') {
-    const ans = await ask({
-      title: '切换账号',
-      body: `切换到${who}会关闭并重新打开 Antigravity 桌面端。`,
-      buttons: [
-        { id: 'keep', label: '关闭并重启桌面端', primary: true },
-        { id: 'cancel', label: '取消' },
-      ],
-    });
-    return ans === 'keep' ? 'keep' : null;
-  }
   const ans = await ask({
-    title: '切换账号',
-    body: `新开的会话会直接使用新账号；不关闭的会话刷新 token 时可能写回旧账号。${desktopHint}`,
+    title: copy.title,
+    body: `切换到${who}会关闭并重新打开 Antigravity 桌面端。`,
     buttons: [
-      { id: 'keep', label: '不关闭 CLI，直接切换', primary: true },
-      { id: 'close', label: `关闭 ${cliN} 个 CLI 会话并切换`, danger: true },
+      { id: 'keep', label: copy.desktopOk, primary: true },
       { id: 'cancel', label: '取消' },
     ],
   });
-  return ans === 'keep' || ans === 'close' ? ans : null;
+  return ans === 'keep' ? 'keep' : null;
 }
 
 $('list').onclick = async (ev) => {
@@ -743,13 +976,13 @@ $('list').onclick = async (ev) => {
     toast(st?.desktop_running ? '正在切换，桌面端将关闭并重新启动…' : '正在切换…');
     try {
       const result = await invoke('switch_profile', { name: sw, cliPolicy, force });
+      let msg = masked ? '已切换账号' : `已切换到「${sw}」`;
+      if (result?.backup_name) msg += masked ? '，当前登录已备份' : `，当前登录已备份为「${result.backup_name}」`;
+      if (result?.restarted_desktop) msg += '，已重启桌面端';
+      if (result?.closed_cli) msg += `，已关闭 ${result.closed_cli} 个 CLI 会话`;
       if (result?.warning) {
-        toast(result.warning, 'warn');
+        toast(`${msg}。注意：${result.warning}`, 'warn');
       } else {
-        let msg = masked ? '已切换账号' : `已切换到「${sw}」`;
-        if (result?.backup_name) msg += '，当前登录已备份';
-        if (result?.restarted_desktop) msg += '，已重启桌面端';
-        if (result?.closed_cli) msg += `，已关闭 ${result.closed_cli} 个 CLI 会话`;
         toast(msg, 'ok');
       }
     } catch (e) { toast(String(e), 'err'); }
@@ -785,12 +1018,12 @@ $('loginNew').onclick = async () => {
   setBusy(true); toast('正在清除本机凭据并打开 Antigravity…');
   try {
     const result = await invoke('login_new', { cliPolicy });
+    let msg = 'Antigravity 已重启，登录新账号后回来点「保存当前」';
+    if (result?.backup_name) msg += masked ? '，当前登录已备份' : `，当前登录已备份为「${result.backup_name}」`;
+    if (result?.closed_cli) msg += `，已关闭 ${result.closed_cli} 个 CLI 会话`;
     if (result?.warning) {
-      toast(result.warning, 'warn');
+      toast(`${msg}。注意：${result.warning}`, 'warn');
     } else {
-      let msg = 'Antigravity 已重启，登录新账号后回来点「保存当前」';
-      if (result?.backup_name) msg += '，当前登录已备份';
-      if (result?.closed_cli) msg += `，已关闭 ${result.closed_cli} 个 CLI 会话`;
       toast(msg, 'ok');
     }
   } catch (e) { toast(String(e), 'err'); }

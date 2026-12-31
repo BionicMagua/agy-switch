@@ -29,7 +29,7 @@ func (Bridge) Invoke(_ context.Context, cmd string, args json.RawMessage) (any, 
 		if in.Name == nil || in.IncludeADC == nil {
 			return nil, fmt.Errorf("%s 参数无效: 需要 name 和 includeAdc", cmd)
 		}
-		return nil, core.SaveProfile(*in.Name, *in.IncludeADC)
+		return core.SaveProfile(*in.Name, *in.IncludeADC)
 	case "delete_profile":
 		var in struct {
 			Name *string `json:"name"`

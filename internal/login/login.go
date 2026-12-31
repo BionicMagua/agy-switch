@@ -96,7 +96,7 @@ func ReadLiveSnapshot() (Snapshot, error) {
 			if errors.As(err, &pe) {
 				err = pe.Err
 			}
-			return Snapshot{}, fmt.Errorf("无法检查登录文件 %s: %v", path, err)
+			return Snapshot{}, fmt.Errorf("无法检查登录文件 %s: %v", paths.RedactPath(path), err)
 		}
 		c := Candidate{At: info.ModTime(), Source: path}
 		if data, err := os.ReadFile(path); err == nil && utf8.Valid(data) {

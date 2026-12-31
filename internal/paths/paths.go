@@ -7,7 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strings"
 	"syscall"
+	"unicode"
+	"unicode/utf8"
 )
 
 const (
@@ -126,4 +130,67 @@ func PowerShell(script string) *exec.Cmd {
 	cmd := exec.Command(SystemExe(`WindowsPowerShell\v1.0\powershell.exe`), "-NoProfile", "-NonInteractive", "-Command", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: CreateNoWindow}
 	return cmd
+}
+
+// RedactPath 将路径中的用户目录前缀替换为环境变量占位符，避免错误消息泄露 Windows 用户名。
+func RedactPath(path string) string {
+	if path == "" {
+		return path
+	}
+	type envPrefix struct {
+		placeholder string
+		dir         string
+	}
+	var prefixes []envPrefix
+	for _, item := range []struct {
+		env         string
+		placeholder string
+	}{
+		{"LOCALAPPDATA", "%LOCALAPPDATA%"},
+		{"APPDATA", "%APPDATA%"},
+		{"USERPROFILE", "%USERPROFILE%"},
+	} {
+		dir := strings.TrimRight(os.Getenv(item.env), `\/`)
+		if dir == "" {
+			continue
+		}
+		prefixes = append(prefixes, envPrefix{placeholder: item.placeholder, dir: dir})
+	}
+	sort.SliceStable(prefixes, func(i, j int) bool {
+		return len(prefixes[i].dir) > len(prefixes[j].dir)
+	})
+	for _, p := range prefixes {
+		if rest, ok := trimPathPrefix(path, p.dir); ok {
+			return p.placeholder + rest
+		}
+	}
+	return path
+}
+
+func trimPathPrefix(path, prefix string) (string, bool) {
+	pi, qi := 0, 0
+	for qi < len(prefix) {
+		if pi >= len(path) {
+			return "", false
+		}
+		pr, ps := utf8.DecodeRuneInString(path[pi:])
+		qr, qs := utf8.DecodeRuneInString(prefix[qi:])
+		if !samePathRune(pr, qr) {
+			return "", false
+		}
+		pi += ps
+		qi += qs
+	}
+	rest := path[pi:]
+	if rest != "" && rest[0] != '\\' && rest[0] != '/' {
+		return "", false
+	}
+	return rest, true
+}
+
+func samePathRune(a, b rune) bool {
+	if (a == '\\' || a == '/') && (b == '\\' || b == '/') {
+		return true
+	}
+	return unicode.ToLower(a) == unicode.ToLower(b)
 }

@@ -4,9 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	"agyswitch/internal/core"
 	"agyswitch/internal/launchconfig"
 )
 
@@ -140,4 +145,110 @@ func TestBridgeLaunchSettings(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestBridgeSaveProfileReturnsSaveResult(t *testing.T) {
+	home := t.TempDir()
+	local := t.TempDir()
+	roaming := t.TempDir()
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("LOCALAPPDATA", local)
+	t.Setenv("APPDATA", roaming)
+
+	liveFile := filepath.Join(home, ".gemini", "jetski-standalone-oauth-token")
+	if err := os.MkdirAll(filepath.Dir(liveFile), 0o777); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{"id_token_email":"bridge@example.com","auth_method":"consumer","token":{"access_token":"a","refresh_token":"r"}}`
+	if err := os.WriteFile(liveFile, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	far := time.Now().Add(100 * 365 * 24 * time.Hour)
+	if err := os.Chtimes(liveFile, far, far); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := (Bridge{}).Invoke(context.Background(), "save_profile", json.RawMessage(`{"name":"work","includeAdc":true}`))
+	if err != nil {
+		t.Fatalf("Invoke(save_profile) error = %v", err)
+	}
+	saveRes, ok := result.(core.SaveResult)
+	if !ok {
+		t.Fatalf("Invoke(save_profile) result type = %T, want core.SaveResult", result)
+	}
+	if saveRes.Warning == nil || !strings.Contains(*saveRes.Warning, "未包含 ADC") {
+		t.Fatalf("SaveResult.Warning = %v, want missing ADC warning", saveRes.Warning)
+	}
+	payload, err := json.Marshal(saveRes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(payload), `"warning":`) {
+		t.Fatalf("SaveResult JSON = %s", payload)
+	}
+}
+
+type fakeFocusableWindow struct {
+	destroyed bool
+	calls     []string
+}
+
+func (w *fakeFocusableWindow) IsDestroyed() bool { return w.destroyed }
+func (w *fakeFocusableWindow) Restore()          { w.calls = append(w.calls, "restore") }
+func (w *fakeFocusableWindow) Show()             { w.calls = append(w.calls, "show") }
+func (w *fakeFocusableWindow) Focus()            { w.calls = append(w.calls, "focus") }
+
+func TestWindowFocusCoordinator(t *testing.T) {
+	t.Run("early focus request is queued and applied when window becomes ready", func(t *testing.T) {
+		var coord windowFocusCoordinator
+		coord.RequestFocus()
+		win := &fakeFocusableWindow{}
+		coord.SetWindow(win)
+		want := []string{"restore", "show", "focus"}
+		if !reflect.DeepEqual(win.calls, want) {
+			t.Fatalf("calls = %v, want %v", win.calls, want)
+		}
+		// Consuming pendingFocus once should not trigger again on another SetWindow.
+		win2 := &fakeFocusableWindow{}
+		coord.SetWindow(win2)
+		if len(win2.calls) != 0 {
+			t.Fatalf("unexpected calls on second SetWindow: %v", win2.calls)
+		}
+	})
+
+	t.Run("ready focus applies immediately", func(t *testing.T) {
+		var coord windowFocusCoordinator
+		win := &fakeFocusableWindow{}
+		coord.SetWindow(win)
+		if len(win.calls) != 0 {
+			t.Fatalf("SetWindow without pending focus must not focus: %v", win.calls)
+		}
+		coord.RequestFocus()
+		want := []string{"restore", "show", "focus"}
+		if !reflect.DeepEqual(win.calls, want) {
+			t.Fatalf("calls = %v, want %v", win.calls, want)
+		}
+	})
+
+	t.Run("destroyed window skips focus calls", func(t *testing.T) {
+		var coord windowFocusCoordinator
+		coord.RequestFocus()
+		win := &fakeFocusableWindow{destroyed: true}
+		coord.SetWindow(win)
+		coord.RequestFocus()
+		if len(win.calls) != 0 {
+			t.Fatalf("destroyed window must not receive focus calls: %v", win.calls)
+		}
+	})
+
+	t.Run("ClearPending discards queued focus on startup failure", func(t *testing.T) {
+		var coord windowFocusCoordinator
+		coord.RequestFocus()
+		coord.ClearPending()
+		win := &fakeFocusableWindow{}
+		coord.SetWindow(win)
+		if len(win.calls) != 0 {
+			t.Fatalf("cleared pending focus must not trigger: %v", win.calls)
+		}
+	})
 }
